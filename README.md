@@ -5,13 +5,15 @@ on LizardByte's [Sunshine](https://github.com/LizardByte/Sunshine). It is the st
 companion starts for its displays, beside (not instead of) an Apollo or Sunshine installed on the same PC. It is not
 made or endorsed by the authors of Apollo or Sunshine.
 
-- Source: this repository. Branch `parallax/main` holds Parallax's changes, one commit each, on top of an Apollo
-  release; `master` follows upstream Apollo.
+- Source: this repository. Branch `parallax/main` holds Parallax's changes, one commit each, on top of upstream
+  Apollo's `master`, which is merged in from time to time; `master` follows upstream Apollo.
 - Licence: GNU General Public License v3.0 ([LICENSE](LICENSE)); notices in [NOTICE](NOTICE).
 - What differs from Apollo so far: the product name, the program file name (`parallax-streamer.exe`), the icons,
   and a ZIP package that holds no Windows service, driver or install scripts (the program runs from its own folder
-  and uses the drivers already on the PC; it doesn't install the Steam audio driver by default). Config keys, file
-  names and the protocol are Apollo's.
+  and uses the drivers already on the PC; it doesn't install the Steam audio driver by default). Two additions,
+  each with a config key that switches it off: the virtual display gets the HDR peak a client sends
+  (`hdr_peak_from_client`), and the log gets one line of stream statistics per session every 20 seconds
+  (`parallax_stream_stats`). Every other config key, the file names and the protocol are Apollo's.
 - Building: as upstream's [docs/building.md](docs/building.md) for Windows (MSYS2 UCRT64), packaged with
   `cpack -G ZIP`.
 
