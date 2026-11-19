@@ -290,6 +290,8 @@
     "global_prep_cmd_desc": "Configure a list of commands to be executed before or after running any application. If any of the specified preparation commands fail, the application launch process will be aborted.",
     "global_state_cmd": "Resume/Pause Commands",
     "global_state_cmd_desc": "Configure a list of commands to be executed when resuming(first client connects when no clients are connected) or pausing(all clients disconnect) any application.\nDo commands for resume and Undo command for pause.\nPlease make sure to clean up any side effects of the commands in the preparation undo commands.\nPlease note that pause command will not be executed when the session terminates.",
+    "hdr_peak_from_client": "Give the Virtual Display the client's HDR peak",
+    "hdr_peak_from_client_desc": "When a client sends its HDR peak (Parallax does), the Virtual Display gets a Windows HDR calibration profile with that peak while the session runs, so Windows, games and the stream report it. Needs administrator rights (the system color settings).",
     "headless_mode": "Headless Mode",
     "headless_mode_desc": "Start Parallax Streamer in headless mode. When enabled, all apps will start in virtual display.",
     "hevc_mode": "HEVC Support",

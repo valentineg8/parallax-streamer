@@ -41,6 +41,7 @@
   // from_utf8() string conversion function
   #include "platform/windows/misc.h"
   #include "platform/windows/utils.h"
+  #include "platform/windows/hdr_peak_profile.h"
 
   // _SH constants for _wfsopen()
   #include <share.h>
@@ -325,6 +326,11 @@ namespace proc {
           // empty name when probing graphics cards.
 
           config::video.output_name = display_device::map_display_name(this->display_name);
+
+          // Parallax: the client's HDR peak as the display's HDR calibration profile, before capture starts
+          if (config::video.hdr_peak_from_client) {
+            hdr_peak_profile::on_display_created(this->display_name, launch_session->enable_hdr ? launch_session->hdr_peak_nits : 0);
+          }
         } else {
           BOOST_LOG(warning) << "Virtual Display creation failed, or cannot get created display name in time!";
         }
@@ -758,6 +764,8 @@ namespace proc {
 
     bool used_virtual_display = vDisplayDriverStatus == VDISPLAY::DRIVER_STATUS::OK && _launch_session && _launch_session->virtual_display;
     if (used_virtual_display) {
+      // Parallax: remove the HDR peak profile's association while the display still exists
+      hdr_peak_profile::on_display_removing();
       if (VDISPLAY::removeVirtualDisplay(_launch_session->display_guid)) {
         BOOST_LOG(info) << "Virtual Display removed successfully";
       } else if (this->virtual_display) {

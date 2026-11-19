@@ -7,6 +7,7 @@
 
 // standard includes
 #include <string>
+#include <string_view>
 #include <chrono>
 #include <list>
 
@@ -68,6 +69,13 @@ namespace nvhttp {
   // Helper function to extract command entries
   cmd_list_t
   extract_command_entries(const nlohmann::json& j, const std::string& key);
+
+  /**
+   * @brief Parse Parallax's launch field `parallaxHdrPeakNits`, the client's HDR peak in whole nits.
+   * @param value The field's value as sent.
+   * @return The peak, or 0 when the value is empty or not whole nits from 100 to 10000.
+   */
+  int parse_hdr_peak_nits(std::string_view value);
 
   std::shared_ptr<rtsp_stream::launch_session_t>
   make_launch_session(bool host_audio, bool input_only, const args_t &args, const crypto::named_cert_t* named_cert_p);

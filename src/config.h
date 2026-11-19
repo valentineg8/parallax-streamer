@@ -149,6 +149,7 @@ namespace config {
     std::string fallback_mode;
     bool isolated_virtual_display_option;
     bool ignore_encoder_probe_failure;
+    bool hdr_peak_from_client;  ///< Parallax: give the virtual display the client's HDR peak (`parallaxHdrPeakNits`).
   };
 
   struct audio_t {

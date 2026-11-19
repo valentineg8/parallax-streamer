@@ -47,6 +47,7 @@ namespace rtsp_stream {
     int surround_info;
     std::string surround_params;
     bool enable_hdr;
+    int hdr_peak_nits = 0;  ///< Parallax: the client's HDR peak (`parallaxHdrPeakNits`), 0 = none.
     bool enable_sops;
     bool virtual_display;
     uint32_t scale_factor;

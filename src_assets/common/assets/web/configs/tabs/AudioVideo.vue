@@ -170,6 +170,15 @@ const validateFallbackMode = (event) => {
               v-if="platform === 'windows'"
     ></Checkbox>
 
+    <!-- Parallax: the client's HDR peak for the Virtual Display -->
+    <Checkbox class="mb-3"
+              id="hdr_peak_from_client"
+              locale-prefix="config"
+              v-model="config.hdr_peak_from_client"
+              default="true"
+              v-if="platform === 'windows'"
+    ></Checkbox>
+
     <!-- SudoVDA Driver Status -->
     <div class="alert" :class="[vdisplay ? 'alert-warning' : 'alert-success']" v-if="platform === 'windows'">
       <i class="fa-solid fa-xl fa-circle-info"></i> SudoVDA Driver status: {{currentDriverStatus}}

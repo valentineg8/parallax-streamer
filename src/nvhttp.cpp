@@ -378,6 +378,20 @@ namespace nvhttp {
     }
   }
 
+  int parse_hdr_peak_nits(std::string_view value) {
+    // Parallax: whole nits only, digits and nothing else; at most five digits, so no overflow
+    if (value.empty() || value.size() > 5 || !std::all_of(value.begin(), value.end(), [](char c) {
+          return c >= '0' && c <= '9';
+        })) {
+      return 0;
+    }
+    int nits = 0;
+    for (char c : value) {
+      nits = nits * 10 + (c - '0');
+    }
+    return nits >= 100 && nits <= 10000 ? nits : 0;
+  }
+
   std::shared_ptr<rtsp_stream::launch_session_t> make_launch_session(bool host_audio, bool input_only, const args_t &args, const crypto::named_cert_t* named_cert_p) {
     auto launch_session = std::make_shared<rtsp_stream::launch_session_t>();
 
@@ -458,6 +472,12 @@ namespace nvhttp {
     launch_session->surround_params = (get_arg(args, "surroundParams", ""));
     launch_session->gcmap = util::from_view(get_arg(args, "gcmap", "0"));
     launch_session->enable_hdr = util::from_view(get_arg(args, "hdrMode", "0"));
+    // Parallax: the client's HDR peak, a launch field of Parallax's own (other clients don't send it)
+    auto hdr_peak_arg = get_arg(args, "parallaxHdrPeakNits", "");
+    launch_session->hdr_peak_nits = parse_hdr_peak_nits(hdr_peak_arg);
+    if (!hdr_peak_arg.empty() && !launch_session->hdr_peak_nits) {
+      BOOST_LOG(warning) << "Ignoring parallaxHdrPeakNits ["sv << hdr_peak_arg.substr(0, 16) << "]: whole nits from 100 to 10000 expected"sv;
+    }
     launch_session->virtual_display = util::from_view(get_arg(args, "virtualDisplay", "0")) || named_cert_p->always_use_virtual_display;
     launch_session->scale_factor = util::from_view(get_arg(args, "scaleFactor", "100"));
 
