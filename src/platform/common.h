@@ -23,6 +23,7 @@
 // local includes
 #include "src/config.h"
 #include "src/logging.h"
+#include "src/parallax_stream_stats.h"
 #include "src/thread_safe.h"
 #include "src/utility.h"
 #include "src/video_colorspace.h"
@@ -542,7 +543,7 @@ namespace platf {
 
   protected:
     // collect capture timing data (at loglevel debug)
-    logging::time_delta_periodic_logger sleep_overshoot_logger = {debug, "Frame capture sleep overshoot"};
+    parallax_stream_stats::capture_sleep_logger_t sleep_overshoot_logger = {debug, "Frame capture sleep overshoot"};  // Parallax: upstream's logger, also counted for the stream statistics
   };
 
   class mic_t {

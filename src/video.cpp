@@ -368,6 +368,7 @@ namespace video {
 
     void invalidate_ref_frames(int64_t first_frame, int64_t last_frame) override {
       BOOST_LOG(error) << "Encoder doesn't support reference frame invalidation";
+      parallax_stream_stats::thread_session().rfi_fell_back_to_idr();  // Parallax: stream statistics
       request_idr_frame();
     }
 
@@ -410,6 +411,7 @@ namespace video {
       }
 
       if (!device->nvenc->invalidate_ref_frames(first_frame, last_frame)) {
+        parallax_stream_stats::thread_session().rfi_fell_back_to_idr();  // Parallax: stream statistics
         force_idr = true;
       }
     }
@@ -1947,6 +1949,10 @@ namespace video {
       }
     }
 
+    // Parallax: stream statistics of the session this thread encodes for
+    auto &parallax_stats = parallax_stream_stats::thread_session();
+    parallax_stats.encoder_started();
+
     if (config.input_only) {
       BOOST_LOG(info) << "Input only session, video will not be captured."sv;
 
@@ -2006,6 +2012,7 @@ namespace video {
 
           // If new frame comes in way too fast, just drop
           if (time_diff < -frame_variation_threshold) {
+            parallax_stats.frame_dropped_early();  // Parallax: stream statistics
             continue;
           }
 
@@ -2014,6 +2021,7 @@ namespace video {
             break;
           }
 
+          parallax_stats.timestamp(time_diff, frame_variation_threshold);  // Parallax: stream statistics, the test below
           if (time_diff < frame_variation_threshold) {
             *frame_timestamp = encode_frame_timestamp;
           } else {
@@ -2031,6 +2039,7 @@ namespace video {
         break;
       }
 
+      parallax_stats.frame_encoded(frame_timestamp.has_value(), requested_idr_frame);  // Parallax: stream statistics
       session->request_normal_frame();
     }
   }

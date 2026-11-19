@@ -27,6 +27,7 @@ extern "C" {
 #include "input.h"
 #include "logging.h"
 #include "network.h"
+#include "parallax_stream_stats.h"
 #include "platform/common.h"
 #include "process.h"
 #include "stream.h"
@@ -423,6 +424,8 @@ namespace stream {
     safe::signal_t controlEnd;
 
     std::atomic<session::state_e> state;
+
+    parallax_stream_stats::session_stats_t parallax_stats;  // Parallax: stream statistics
   };
 
   /**
@@ -946,6 +949,7 @@ namespace stream {
       std::chrono::milliseconds t {stats[1]};
 
       auto lastGoodFrame = stats[3];
+      session->parallax_stats.client_loss_stats(count);  // Parallax: stream statistics
 
       BOOST_LOG(verbose)
         << "type [IDX_LOSS_STATS]"sv << std::endl
@@ -959,7 +963,14 @@ namespace stream {
     server->map(packetTypes[IDX_REQUEST_IDR_FRAME], [&](session_t *session, const std::string_view &payload) {
       BOOST_LOG(debug) << "type [IDX_REQUEST_IDR_FRAME]"sv;
 
+      session->parallax_stats.client_idr_request();  // Parallax: stream statistics
       session->video.idr_events->raise(true);
+    });
+
+    // Parallax: the client's report of a FEC block it had to recover or lost (Moonlight's SS_FRAME_FEC_STATUS).
+    // Only counted for the stream statistics; without this handler the message is logged as unknown at debug level.
+    server->map(SS_FRAME_FEC_PTYPE, [](session_t *session, const std::string_view &payload) {
+      session->parallax_stats.client_fec_report(payload);
     });
 
     server->map(packetTypes[IDX_INVALIDATE_REF_FRAMES], [&](session_t *session, const std::string_view &payload) {
@@ -972,6 +983,7 @@ namespace stream {
         << "firstFrame [" << firstFrame << ']' << std::endl
         << "lastFrame [" << lastFrame << ']';
 
+      session->parallax_stats.client_rfi_request();  // Parallax: stream statistics
       session->video.invalidate_ref_frames_events->raise(std::make_pair(firstFrame, lastFrame));
     });
 
@@ -1185,6 +1197,7 @@ namespace stream {
             }
           }
 
+          session->parallax_stats.log_if_due(now);  // Parallax: the session's statistics line, every 20 seconds
           ++pos;
         })
       }
@@ -1357,6 +1370,7 @@ namespace stream {
 
       auto session = (session_t *) packet->channel_data;
       auto lowseq = session->video.lowseq;
+      const auto parallax_send_start = std::chrono::steady_clock::now();  // Parallax: stream statistics
 
       std::string_view payload {(char *) packet->data(), packet->data_size()};
       std::vector<uint8_t> payload_with_replacements;
@@ -1394,6 +1408,7 @@ namespace stream {
         uint16_t latency = duration_to_latency(std::chrono::steady_clock::now() - *packet->frame_timestamp);
         frame_header.frame_processing_latency = latency;
         frame_processing_latency_logger.collect_and_log(latency / 10.);
+        session->parallax_stats.host_frame_time(latency);  // Parallax: stream statistics
       } else {
         frame_header.frame_processing_latency = 0;
       }
@@ -1427,6 +1442,7 @@ namespace stream {
       // For normal FEC percentages, this should only happen for enormous frames (over 800 packets at 20%).
       if (fec_blocks_needed > MAX_FEC_BLOCKS) {
         BOOST_LOG(warning) << "Skipping FEC for abnormally large encoded frame (needed "sv << fec_blocks_needed << " FEC blocks)"sv;
+        session->parallax_stats.fec_skipped();  // Parallax: stream statistics
         fecPercentage = 0;
         fec_blocks_needed = MAX_FEC_BLOCKS;
       }
@@ -1638,6 +1654,8 @@ namespace stream {
           lowseq += shards.size();
         });
 
+        // Parallax: stream statistics; lowseq has moved by the packets sent for this frame, parity included
+        session->parallax_stats.frame_sent(parallax_send_start, std::chrono::steady_clock::now(), packet->data_size(), lowseq - session->video.lowseq, blocksize + (session->video.cipher ? sizeof(video_packet_enc_prefix_t) : 0), packet->is_idr(), packet->after_ref_frame_invalidation);
         session->video.lowseq = lowseq;
       } catch (const std::exception &e) {
         BOOST_LOG(error) << "Broadcast video failed "sv << e.what();
@@ -1917,6 +1935,7 @@ namespace stream {
     session->video.qos = platf::enable_socket_qos(ref->video_sock.native_handle(), address, session->video.peer.port(), platf::qos_data_type_e::video, session->config.videoQosType != 0);
 
     BOOST_LOG(debug) << "Start capturing Video"sv;
+    parallax_stream_stats::bind_thread(&session->parallax_stats);  // Parallax: the encode loop on this thread counts for this session
     video::capture(session->mail, session->config.monitor, session);
   }
 
@@ -2043,6 +2062,7 @@ namespace stream {
       session.audioThread.join();
       BOOST_LOG(debug) << "Waiting for control to end..."sv;
       session.controlEnd.view();
+      session.parallax_stats.log_total();  // Parallax: the session's statistics, one last line
       // Reset input on session stop to avoid stuck repeated keys
       BOOST_LOG(debug) << "Resetting Input..."sv;
       input::reset(session.input);
@@ -2160,6 +2180,8 @@ namespace stream {
       session->undo_cmds = std::move(launch_session.client_undo_cmds);
 
       session->config = config;
+      // Parallax: stream statistics (no lines for an input-only session, which sends one blank frame)
+      session->parallax_stats.begin(config::video.parallax_stream_stats && !config.monitor.input_only, config.monitor.width, config.monitor.height, config.monitor.encodingFramerate, config.monitor.bitrate);
 
       session->control.connect_data = launch_session.control_connect_data;
       session->control.feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);

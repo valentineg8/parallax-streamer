@@ -517,6 +517,7 @@ namespace config {
     false, // isolated Display
     false, // ignore_encoder_probe_failure
     true, // hdr_peak_from_client (Parallax)
+    true, // parallax_stream_stats (Parallax)
   };
 
   audio_t audio {
@@ -1209,6 +1210,7 @@ namespace config {
     bool_f(vars, "isolated_virtual_display_option", video.isolated_virtual_display_option);
     bool_f(vars, "ignore_encoder_probe_failure", video.ignore_encoder_probe_failure);
     bool_f(vars, "hdr_peak_from_client", video.hdr_peak_from_client);
+    bool_f(vars, "parallax_stream_stats", video.parallax_stream_stats);
 
     path_f(vars, "pkey", nvhttp.pkey);
     path_f(vars, "cert", nvhttp.cert);

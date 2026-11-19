@@ -150,6 +150,7 @@ namespace config {
     bool isolated_virtual_display_option;
     bool ignore_encoder_probe_failure;
     bool hdr_peak_from_client;  ///< Parallax: give the virtual display the client's HDR peak (`parallaxHdrPeakNits`).
+    bool parallax_stream_stats;  ///< Parallax: one statistics line per streaming session every 20 seconds in the log.
   };
 
   struct audio_t {

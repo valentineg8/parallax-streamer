@@ -216,6 +216,7 @@ namespace platf::dxgi {
     DXGI_RATIONAL client_frame_rate_adjusted = adjust_client_frame_rate();
     std::optional<std::chrono::steady_clock::time_point> frame_pacing_group_start;
     uint32_t frame_pacing_group_frames = 0;
+    parallax_stream_stats::capture_pacing_t parallax_pacing {client_frame_rate_adjusted.Numerator, client_frame_rate_adjusted.Denominator};  // Parallax: stream statistics
 
     // Keep the display awake during capture. If the display goes to sleep during
     // capture, best case is that capture stops until it powers back on. However,
@@ -250,6 +251,7 @@ namespace platf::dxgi {
 
         if (sleep_period <= 0ns) {
           // We missed next frame time, invalidating current frame pacing group
+          parallax_pacing.group_ended(sleep_target, true);  // Parallax: stream statistics
           frame_pacing_group_start = std::nullopt;
           frame_pacing_group_frames = 0;
           status = capture_e::timeout;
@@ -262,7 +264,9 @@ namespace platf::dxgi {
 
           if (status == capture_e::ok && img_out) {
             frame_pacing_group_frames += 1;
+            parallax_pacing.paced_frame();  // Parallax: stream statistics
           } else {
+            parallax_pacing.group_ended(sleep_target, false);  // Parallax: stream statistics
             frame_pacing_group_start = std::nullopt;
             frame_pacing_group_frames = 0;
           }
@@ -282,6 +286,7 @@ namespace platf::dxgi {
           }
 
           frame_pacing_group_frames = 1;
+          parallax_pacing.group_started(*frame_pacing_group_start);  // Parallax: stream statistics
         } else if (status == platf::capture_e::timeout) {
           // The D3D11 device is protected by an unfair lock that is held the entire time that
           // IDXGIOutputDuplication::AcquireNextFrame() is running. This is normally harmless,
@@ -300,6 +305,7 @@ namespace platf::dxgi {
           // To avoid starving the encoding thread, sleep without the lock held for a little
           // while each time we reach our max frame timeout. This will only happen when nothing
           // is updating the display, so no visible stutter should be introduced by the sleep.
+          parallax_pacing.idle_timeout();  // Parallax: stream statistics
           std::this_thread::sleep_for(10ms);
         }
       }

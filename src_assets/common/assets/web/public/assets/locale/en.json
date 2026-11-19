@@ -390,6 +390,8 @@
     "output_name_desc_windows": "Manually specify a display device id to use for capture. If unset, the primary display is captured. Note: If you specified a GPU above, this display must be connected to that GPU. During Parallax Streamer startup, you should see the list of detected displays. Below is an example; the actual output can be found in the Troubleshooting tab.",
     "output_name_unix": "Display number",
     "output_name_windows": "Display Device Id",
+    "parallax_stream_stats": "Stream statistics in the log",
+    "parallax_stream_stats_desc": "Writes one line per streaming session every 20 seconds, and one when the session ends, with what capture, the encoder and the network did: frames taken, repeated and dropped, keyframes, bitrate, send time, and the losses the client reported. It only counts and logs; the stream is the same with it off.",
     "ping_timeout": "Ping Timeout",
     "ping_timeout_desc": "How long to wait in milliseconds for data from moonlight before shutting down the stream",
     "pkey": "Private Key",

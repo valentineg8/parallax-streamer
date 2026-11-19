@@ -179,6 +179,14 @@ const validateFallbackMode = (event) => {
               v-if="platform === 'windows'"
     ></Checkbox>
 
+    <!-- Parallax: stream statistics in the log -->
+    <Checkbox class="mb-3"
+              id="parallax_stream_stats"
+              locale-prefix="config"
+              v-model="config.parallax_stream_stats"
+              default="true"
+    ></Checkbox>
+
     <!-- SudoVDA Driver Status -->
     <div class="alert" :class="[vdisplay ? 'alert-warning' : 'alert-success']" v-if="platform === 'windows'">
       <i class="fa-solid fa-xl fa-circle-info"></i> SudoVDA Driver status: {{currentDriverStatus}}
