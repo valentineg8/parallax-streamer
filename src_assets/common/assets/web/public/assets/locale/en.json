@@ -559,8 +559,10 @@
     "legal_desc": "By continuing to use this software you agree to the terms and conditions in the following documents.",
     "license": "License",
     "lizardbyte_website": "LizardByte Website",
+    "modified_notice": "Parallax Streamer is a modified version of Apollo (github.com/ClassicOldSong/Apollo), which is based on Sunshine by LizardByte. It is free software under the GNU General Public License v3.0; its source code, with Parallax's changes, is at https://github.com/valentineg8/parallax-streamer.",
     "resources": "Resources",
     "resources_desc": "Resources for Parallax Streamer!",
+    "source_code": "Source Code",
     "third_party_notice": "Third Party Notice"
   },
   "troubleshooting": {

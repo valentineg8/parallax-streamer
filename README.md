@@ -1,3 +1,24 @@
+# Parallax Streamer
+
+Parallax Streamer is a modified version of [Apollo](https://github.com/ClassicOldSong/Apollo), which is itself based
+on LizardByte's [Sunshine](https://github.com/LizardByte/Sunshine). It is the streaming host that Parallax's Windows
+companion starts for its displays, beside (not instead of) an Apollo or Sunshine installed on the same PC. It is not
+made or endorsed by the authors of Apollo or Sunshine.
+
+- Source: this repository. Branch `parallax/main` holds Parallax's changes, one commit each, on top of an Apollo
+  release; `master` follows upstream Apollo.
+- Licence: GNU General Public License v3.0 ([LICENSE](LICENSE)); notices in [NOTICE](NOTICE).
+- What differs from Apollo so far: the product name, the program file name (`parallax-streamer.exe`), the icons,
+  and a ZIP package that holds no Windows service, driver or install scripts (the program runs from its own folder
+  and uses the drivers already on the PC; it doesn't install the Steam audio driver by default). Config keys, file
+  names and the protocol are Apollo's.
+- Building: as upstream's [docs/building.md](docs/building.md) for Windows (MSYS2 UCRT64), packaged with
+  `cpack -G ZIP`.
+
+Apollo's own README follows.
+
+---
+
 # Apollo
 
 Apollo is a self-hosted desktop stream host for [Artemis(Moonlight Noir)](https://github.com/ClassicOldSong/moonlight-android). Offering low latency, native client resolution, cloud gaming server capabilities with support for AMD, Intel, and Nvidia GPUs for hardware encoding. Software encoding is also available. A web UI is provided to allow configuration and client pairing from your favorite web browser. Pair from the local server or any mobile device.

@@ -8,6 +8,9 @@ install(FILES "${ZLIB}" DESTINATION "." COMPONENT application)
 # autostart, firewall and gamepad scripts. The program runs from its own folder, uses the drivers already on the
 # PC and installs no service; the firewall rules are made for its path by whoever installs it.
 
+# Parallax: the licence and the notice (modified Apollo, where its source is) go with the program
+install(FILES "${CMAKE_SOURCE_DIR}/LICENSE" "${CMAKE_SOURCE_DIR}/NOTICE" DESTINATION "." COMPONENT application)
+
 # Adding tools
 install(TARGETS dxgi-info RUNTIME DESTINATION "tools" COMPONENT dxgi)
 install(TARGETS audio-info RUNTIME DESTINATION "tools" COMPONENT audio)

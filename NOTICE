@@ -1,3 +1,15 @@
+Parallax Streamer
+=================
+Parallax Streamer is a modified version of Apollo (https://github.com/ClassicOldSong/Apollo),
+which is itself based on Sunshine by LizardByte (https://github.com/LizardByte/Sunshine).
+Parallax changed it from 2026-11-19 on: the product and program name, the icons, the package
+contents (no service, driver or install scripts) and some defaults. Each change is a commit on
+the branch parallax/main of https://github.com/valentineg8/parallax-streamer, where the complete
+source code is. It is distributed under the GNU General Public License version 3 (see LICENSE).
+Parallax Streamer is not made or endorsed by the authors of Apollo or Sunshine.
+
+Third-party notices
+===================
 ©2018 Valve Corporation. Steam and the Steam logo are trademarks and/or
 registered trademarks of Valve Corporation in the U.S. and/or other countries. All
 rights reserved.
