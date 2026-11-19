@@ -116,7 +116,7 @@ namespace parallax_stream_stats {
 
   /// Capture counts (the process's capture thread).
   enum capture_count_e : std::size_t {
-    cap_paced,  ///< Frames that were there at their due time (the zero-timeout grab of a pacing group).
+    cap_paced,  ///< Frames a pacing group's own grab took: there by their due time (the grab waits for them up to 2 ms before it).
     cap_groups,  ///< Pacing groups started (each start is one more frame).
     cap_late,  ///< Groups started by a frame less than half a frame interval after a due time without a frame.
     cap_skipped,  ///< Groups started about one frame interval after such a due time (one slot had no frame).
@@ -129,7 +129,7 @@ namespace parallax_stream_stats {
   /// Capture spreads, in nanoseconds.
   enum capture_spread_e : std::size_t {
     cap_late_ns,  ///< For cap_late: the frame's time minus the due time that had no frame.
-    cap_overshoot_ns,  ///< When the sleep before a paced grab ended, minus the grab's due time.
+    cap_overshoot_ns,  ///< When the sleep before a paced grab ended, minus the grab's due time (the sleep aims 2 ms before it, so about -2 ms).
     cap_spread_n
   };
 
@@ -223,7 +223,7 @@ namespace parallax_stream_stats {
         frame_interval {numerator ? std::chrono::nanoseconds {std::chrono::seconds {1}} * denominator / numerator : std::chrono::nanoseconds {0}} {
     }
 
-    /// The frame of a pacing group was there at its due time.
+    /// The frame of a pacing group was there by its due time (the group's own grab took it).
     void paced_frame() noexcept {
       capture_counters.count[cap_paced].add();
     }
