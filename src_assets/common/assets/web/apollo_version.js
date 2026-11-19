@@ -51,7 +51,7 @@ class ApolloVersion {
     } else if (typeof otherVersion === 'string') {
       otherVersionParts = this.parseVersion(otherVersion);
     } else {
-      throw new Error('Invalid argument: otherVersion must be a ApolloVersion object or a version string');
+      throw new Error('Invalid argument: otherVersion must be a version object or a version string');
     }
 
     if (!this.versionParts || !otherVersionParts) {
