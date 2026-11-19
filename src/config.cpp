@@ -522,7 +522,7 @@ namespace config {
     {},  // audio_sink
     {},  // virtual_sink
     true,  // stream audio
-    true,  // install_steam_drivers
+    false,  // install_steam_drivers (Parallax: off, the build installs no driver)
     true, // keep_sink_default
     true, // auto_capture
   };
