@@ -9,6 +9,8 @@
                     {{ $t('resource_card.lizardbyte_website') }}</a> -->
                 <a class="btn btn-secondary m-1" href="https://github.com/ClassicOldSong/Apollo/wiki" target="_blank">
                     <i class="fab fa-fw fa-github"></i> {{ $t('resource_card.github_wiki') }}</a>
+                <a class="btn btn-secondary m-1" href="https://github.com/ClassicOldSong/Apollo/wiki/Stuttering-Clinic" target="_blank">
+                    <i class="fab fa-fw fa-github"></i> {{ $t('resource_card.github_stuttering_clinic') }}</a>
             </div>
         </div>
     </div>

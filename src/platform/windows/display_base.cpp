@@ -256,11 +256,15 @@ namespace platf::dxgi {
           frame_pacing_group_frames = 0;
           status = capture_e::timeout;
         } else {
-          timer->sleep_for(sleep_period);
-          sleep_overshoot_logger.first_point(sleep_target);
-          sleep_overshoot_logger.second_point_now_and_log();
+          bool elastic = false;
+          if (sleep_period >= 2ms) {
+            elastic = true;
+            timer->sleep_for(sleep_period - 2ms);
+            sleep_overshoot_logger.first_point(sleep_target);
+            sleep_overshoot_logger.second_point_now_and_log();
+          }
 
-          status = snapshot(pull_free_image_cb, img_out, 0ms, *cursor);
+          status = snapshot(pull_free_image_cb, img_out, elastic ? 2ms : std::chrono::duration_cast<std::chrono::milliseconds>(sleep_period), *cursor);
 
           if (status == capture_e::ok && img_out) {
             frame_pacing_group_frames += 1;
@@ -605,12 +609,12 @@ namespace platf::dxgi {
       LUID val;
 
       if (OpenProcessToken(GetCurrentProcess(), flags, &token) &&
-          !!LookupPrivilegeValue(NULL, SE_INC_BASE_PRIORITY_NAME, &val)) {
+          !!LookupPrivilegeValue(nullptr, SE_INC_BASE_PRIORITY_NAME, &val)) {
         tp.PrivilegeCount = 1;
         tp.Privileges[0].Luid = val;
         tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
 
-        if (!AdjustTokenPrivileges(token, false, &tp, sizeof(tp), NULL, NULL)) {
+        if (!AdjustTokenPrivileges(token, false, &tp, sizeof(tp), nullptr, nullptr)) {
           BOOST_LOG(warning) << "Could not set privilege to increase GPU priority";
         }
       }
@@ -687,9 +691,15 @@ namespace platf::dxgi {
         return -1;
       }
 
-      status = dxgi->SetGPUThreadPriority(7);
+      status = dxgi->SetGPUThreadPriority(0x4000001E);
       if (FAILED(status)) {
-        BOOST_LOG(warning) << "Failed to increase capture GPU thread priority. Please run application as administrator for optimal performance.";
+        BOOST_LOG(info) << "Failed to request absoloute capture GPU thread priority. Trying relative priority.";
+        status = dxgi->SetGPUThreadPriority(7);
+        if (FAILED(status)) {
+          BOOST_LOG(warning) << "Failed to request relative capture GPU thread priority. Please run application as administrator for optimal performance.";
+        } else {
+          BOOST_LOG(info) << "Relative capture GPU thread priority request success.";
+        }
       }
     }
 
@@ -922,20 +932,20 @@ namespace platf::dxgi {
     "DXGI_FORMAT_A8P8",
     "DXGI_FORMAT_B4G4R4A4_UNORM",
 
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
 
     "DXGI_FORMAT_P208",
     "DXGI_FORMAT_V208",

@@ -204,6 +204,7 @@ namespace config {
     bool ds4_back_as_touchpad_click;
     bool motion_as_ds4;
     bool touchpad_as_ds4;
+    bool ds5_inputtino_randomize_mac;
 
     bool keyboard;
     bool mouse;
@@ -285,6 +286,7 @@ namespace config {
     std::string log_file;
     bool notify_pre_releases;
     bool legacy_ordering;
+    bool system_tray;
     std::vector<prep_cmd_t> prep_cmds;
     std::vector<prep_cmd_t> state_cmds;
     std::vector<server_cmd_t> server_cmds;
