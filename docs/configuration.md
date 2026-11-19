@@ -1465,6 +1465,60 @@ editing the `conf` file in a text editor. Use the examples as reference.
     </tr>
 </table>
 
+### hdr_peak_from_client
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Parallax Streamer only. When a client sends its HDR peak with the launch (the field
+            `parallaxHdrPeakNits`, whole nits from 100 to 10000; Parallax sends it), the virtual display gets a
+            Windows HDR calibration profile with that peak while the session runs, so Windows, games and the stream
+            report it. The profile's association is removed when the display is removed. Needs administrator
+            rights (the system color settings). Disabled: no profile is made or associated.
+            @note{This option is only supported on Windows.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            enabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            hdr_peak_from_client = disabled
+            @endcode</td>
+    </tr>
+</table>
+
+### parallax_stream_stats
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Parallax Streamer only. Writes one `Stream statistics:` line per streaming session to the log every
+            20 seconds (info level), and one `Stream statistics, session total:` line when the session ends: what
+            capture, the encode loop and the send path did, and the losses the client reported. It only counts and
+            logs; nothing that is captured, encoded or sent depends on it. Disabled: no lines.
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            enabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            parallax_stream_stats = disabled
+            @endcode</td>
+    </tr>
+</table>
+
 ## Network
 
 ### upnp
