@@ -1266,7 +1266,7 @@ namespace platf {
     PROCESS_INFORMATION process_info;
     if (!CreateProcessW(executable, GetCommandLineW(), nullptr, nullptr, false, CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, (LPSTARTUPINFOW) &startup_info, &process_info)) {
       auto winerr = GetLastError();
-      BOOST_LOG(fatal) << "Unable to restart Sunshine: "sv << winerr;
+      BOOST_LOG(fatal) << "Unable to restart Parallax Streamer: "sv << winerr;
       return;
     }
 
@@ -1800,7 +1800,7 @@ namespace platf {
     WCHAR hostname[256];
     if (GetHostNameW(hostname, ARRAYSIZE(hostname)) == SOCKET_ERROR) {
       BOOST_LOG(error) << "GetHostNameW() failed: "sv << WSAGetLastError();
-      return "Sunshine"s;
+      return "Parallax-Streamer"s;
     }
     return to_utf8(hostname);
   }
