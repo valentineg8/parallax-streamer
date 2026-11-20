@@ -15,6 +15,9 @@
  * `snapped`, `snap_ms` and `resets` are upstream's rule, `slot_drop`, `regrid` and `offset_ms` the capture rule's.
  * A line says which one ran (`timing=`); the other one's counts stay at zero.
  *
+ * The send path's counts `spread`, `spread_cut` and `spread_fallback` belong to `parallax_send_spread`; a line
+ * says the share it ran with (`spread_pct=`), and at 0 the three stay at zero.
+ *
  * The capture thread is shared by the sessions of a process, so the capture counters are the process's: with more
  * than one session, each session's line carries the same capture numbers (`shared_by` says how many sessions).
  */
@@ -157,6 +160,9 @@ namespace parallax_stream_stats {
     snd_video_bytes,  ///< Encoded bytes sent.
     snd_wire_bytes,  ///< Bytes sent as packet payload (headers, padding and parity included; no UDP/IP headers).
     snd_fec_skipped,  ///< Frames sent without parity because they needed more than 4 FEC blocks.
+    snd_spread,  ///< Send spread: frames whose sends were spread over their share of the interval, to the end.
+    snd_spread_cut,  ///< Send spread: frames whose spread ended early because the next frame was already waiting.
+    snd_spread_fallback,  ///< Send spread: frames too large for their share, sent at the send thread's own pace.
     // control stream, from the client
     cli_idr_requests,  ///< Keyframe requests.
     cli_rfi_requests,  ///< Reference frame invalidation requests.
@@ -192,6 +198,7 @@ namespace parallax_stream_stats {
     int framerate_mfps = 0;  ///< The stream's rate in 1/1000 frames per second.
     int bitrate_kbps = 0;  ///< The encoder's bitrate.
     bool capture_timing = false;  ///< The encode loop runs the capture timing rule (`parallax_frame_timing = capture`).
+    int send_spread_percent = 0;  ///< `parallax_send_spread` when the session began.
     std::uint32_t shared_by = 0;  ///< Sessions of this process alive when the report was taken.
 
     std::array<std::uint64_t, cap_count_n> capture {};
@@ -358,8 +365,9 @@ namespace parallax_stream_stats {
      * @param framerate_mfps Stream rate in 1/1000 frames per second.
      * @param bitrate_kbps The encoder's bitrate.
      * @param capture_timing The encode loop runs the capture timing rule (`parallax_frame_timing = capture`).
+     * @param send_spread_percent `parallax_send_spread`.
      */
-    void begin(bool enabled, int width, int height, int framerate_mfps, int bitrate_kbps, bool capture_timing = false) noexcept;
+    void begin(bool enabled, int width, int height, int framerate_mfps, int bitrate_kbps, bool capture_timing = false, int send_spread_percent = 0) noexcept;
 
     // The encode loop (the session's video thread).
 
@@ -429,6 +437,15 @@ namespace parallax_stream_stats {
 
     void fec_skipped() noexcept {
       count[snd_fec_skipped].add();
+    }
+
+    /**
+     * @brief What `parallax_send_spread` did with a frame that was not sent at once (not called at 0).
+     * @param too_large The frame did not fit its share and went at the send thread's own pace.
+     * @param cut The spread ended early because the next frame was already waiting.
+     */
+    void frame_spread(bool too_large, bool cut) noexcept {
+      count[too_large ? snd_spread_fallback : cut ? snd_spread_cut : snd_spread].add();
     }
 
     /**

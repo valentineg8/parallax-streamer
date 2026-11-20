@@ -146,6 +146,7 @@ namespace parallax_stream_stats {
     put("mode", std::to_string(report.width) + 'x' + std::to_string(report.height) + '@' + trimmed(report.framerate_mfps / 1000.0));
     put("target_mbps", number(report.bitrate_kbps / 1000.0, 1));
     put("timing", report.capture_timing ? "capture" : "upstream");
+    put_count("spread_pct", (std::uint64_t) std::max(report.send_spread_percent, 0));
 
     const auto capture_frames = report.capture[cap_paced] + report.capture[cap_groups];
     line += " | capture:";
@@ -190,6 +191,9 @@ namespace parallax_stream_stats {
     put("send_ms", triple(report.spread[spr_send_ns], 1e6, 2));
     put("gap_ms", triple(report.spread[spr_gap_ns], 1e6, 2));
     put("host_ms", triple(report.spread[spr_host_tenth_ms], 10, 1));
+    put_count("spread", report.count[snd_spread]);
+    put_count("spread_cut", report.count[snd_spread_cut]);
+    put_count("spread_fallback", report.count[snd_spread_fallback]);
 
     line += " | client:";
     put_count("idr_requests", report.count[cli_idr_requests]);
@@ -240,7 +244,7 @@ namespace parallax_stream_stats {
     }
   }
 
-  void session_stats_t::begin(bool enabled, int width, int height, int framerate_mfps, int bitrate_kbps, bool capture_timing) noexcept {
+  void session_stats_t::begin(bool enabled, int width, int height, int framerate_mfps, int bitrate_kbps, bool capture_timing, int send_spread_percent) noexcept {
     lines.store(enabled, std::memory_order_relaxed);
     totals.session = sessions_begun.fetch_add(1, std::memory_order_relaxed) + 1;
     totals.width = width;
@@ -248,6 +252,7 @@ namespace parallax_stream_stats {
     totals.framerate_mfps = framerate_mfps;
     totals.bitrate_kbps = bitrate_kbps;
     totals.capture_timing = capture_timing;
+    totals.send_spread_percent = send_spread_percent;
 
     bool alone = false;
     if (!registered) {
@@ -303,6 +308,7 @@ namespace parallax_stream_stats {
     report.framerate_mfps = totals.framerate_mfps;
     report.bitrate_kbps = totals.bitrate_kbps;
     report.capture_timing = totals.capture_timing;
+    report.send_spread_percent = totals.send_spread_percent;
     report.shared_by = sessions_alive.load(std::memory_order_relaxed);
 
     if (now > interval_start) {

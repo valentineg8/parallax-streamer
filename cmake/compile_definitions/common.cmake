@@ -116,6 +116,8 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/parallax_stream_stats.cpp"
         "${CMAKE_SOURCE_DIR}/src/parallax_frame_timing.h"
         "${CMAKE_SOURCE_DIR}/src/parallax_frame_timing.cpp"
+        "${CMAKE_SOURCE_DIR}/src/parallax_send_spread.h"
+        "${CMAKE_SOURCE_DIR}/src/parallax_send_spread.cpp"
         "${CMAKE_SOURCE_DIR}/src/rswrapper.h"
         "${CMAKE_SOURCE_DIR}/src/rswrapper.c"
         ${PLATFORM_TARGET_FILES})

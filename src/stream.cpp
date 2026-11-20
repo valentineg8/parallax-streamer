@@ -27,6 +27,7 @@ extern "C" {
 #include "input.h"
 #include "logging.h"
 #include "network.h"
+#include "parallax_send_spread.h"
 #include "parallax_stream_stats.h"
 #include "platform/common.h"
 #include "process.h"
@@ -1489,6 +1490,26 @@ namespace stream {
         // Generic Segmentation Offload on Linux can't do more than 64.
         send_batch_size = std::min<size_t>(64, send_batch_size);
 
+        // Parallax: parallax_send_spread. At 0 (the default) no schedule is made, the tests of it below are
+        // false and the frame is paced by upstream's lines alone. A frame that is spread goes out in smaller
+        // sends, each at its place in the frame's share of the interval.
+        parallax_send_spread::schedule_t parallax_spread;
+        bool parallax_spread_cut = false;
+        if (config::video.parallax_send_spread > 0) {
+          size_t parallax_frame_packets = 0;
+          std::for_each(fec_blocks_begin, fec_blocks_end, [&](const std::string_view &block) {
+            parallax_frame_packets += parallax_send_spread::block_packets(block.size(), blocksize, fecPercentage, session->config.minRequiredFecPackets);
+          });
+          parallax_spread = parallax_send_spread::plan(parallax_frame_packets, parallax_send_spread::frame_interval(session->config.monitor.encodingFramerate), config::video.parallax_send_spread, ratecontrol_packets_in_1ms, send_batch_size);
+          if (parallax_spread.spread()) {
+            send_batch_size = parallax_spread.batch_packets;
+          }
+        }
+        // The next frame is already waiting for this thread (any session's)
+        const auto parallax_next_frame_waits = [&queue = packets]() {
+          return queue->peek();
+        };
+
         // Don't ignore the last ratecontrol group of the previous frame
         auto ratecontrol_frame_start = std::max(ratecontrol_next_frame_start, std::chrono::steady_clock::now());
 
@@ -1588,6 +1609,20 @@ namespace stream {
 
             if (x - next_shard_to_send + 1 >= send_batch_size ||
                 x + 1 == shards.size()) {
+              // Parallax: parallax_send_spread. A spread frame's send waits for its place in the frame's share
+              // of the interval; once the next frame waits, the rest goes at upstream's pace below.
+              if (parallax_spread.spread() && !parallax_spread_cut && ratecontrol_frame_packets_sent != 0) {
+                if (parallax_next_frame_waits()) {
+                  parallax_spread_cut = true;
+                } else {
+                  auto parallax_due = ratecontrol_frame_start + parallax_spread.due(ratecontrol_frame_packets_sent);
+                  auto parallax_now = std::chrono::steady_clock::now();
+                  if (parallax_now < parallax_due) {
+                    timer->sleep_for(parallax_due - parallax_now);
+                  }
+                }
+              }
+
               // Do pacing within the frame.
               // Also trigger pacing before the first send_batch() of the frame
               // to account for the last send_batch() of the previous frame.
@@ -1653,6 +1688,11 @@ namespace stream {
           ++blockIndex;
           lowseq += shards.size();
         });
+
+        // Parallax: parallax_send_spread, for the stream statistics
+        if (parallax_spread.spread() || parallax_spread.kind == parallax_send_spread::kind_e::too_large) {
+          session->parallax_stats.frame_spread(!parallax_spread.spread(), parallax_spread_cut);
+        }
 
         // Parallax: stream statistics; lowseq has moved by the packets sent for this frame, parity included
         session->parallax_stats.frame_sent(parallax_send_start, std::chrono::steady_clock::now(), packet->data_size(), lowseq - session->video.lowseq, blocksize + (session->video.cipher ? sizeof(video_packet_enc_prefix_t) : 0), packet->is_idr(), packet->after_ref_frame_invalidation);
@@ -2181,7 +2221,7 @@ namespace stream {
 
       session->config = config;
       // Parallax: stream statistics (no lines for an input-only session, which sends one blank frame)
-      session->parallax_stats.begin(config::video.parallax_stream_stats && !config.monitor.input_only, config.monitor.width, config.monitor.height, config.monitor.encodingFramerate, config.monitor.bitrate, config::video.parallax_frame_timing == parallax_frame_timing::mode_e::capture);
+      session->parallax_stats.begin(config::video.parallax_stream_stats && !config.monitor.input_only, config.monitor.width, config.monitor.height, config.monitor.encodingFramerate, config.monitor.bitrate, config::video.parallax_frame_timing == parallax_frame_timing::mode_e::capture, config::video.parallax_send_spread);
 
       session->control.connect_data = launch_session.control_connect_data;
       session->control.feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);

@@ -1557,6 +1557,40 @@ editing the `conf` file in a text editor. Use the examples as reference.
     </tr>
 </table>
 
+### parallax_send_spread
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Parallax Streamer only. The share of the stream's frame interval, in percent, over which the network
+            packets of a video frame (error correction included) are sent. At 0 a frame's packets leave as they
+            always did: in sends of up to 64 KiB, held to 80 % of 1 Gbps. Above 0 they leave in smaller sends,
+            evenly over that share of the interval, which delays a frame's last packet by up to that share (at
+            90 FPS: 2.8 ms at 25, 5.6 ms at 50). A frame that could not leave within its share at the pace above
+            is sent at that pace, a frame of a few packets is sent at once, and a frame's spread ends early when
+            the next frame is already waiting. The stream statistics line says the share (`spread_pct=`) and counts
+            the frames (`spread`, `spread_cut`, `spread_fallback`).
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            0
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Range</td>
+        <td colspan="2">0-100</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            parallax_send_spread = 25
+            @endcode</td>
+    </tr>
+</table>
+
 ## Network
 
 ### upnp

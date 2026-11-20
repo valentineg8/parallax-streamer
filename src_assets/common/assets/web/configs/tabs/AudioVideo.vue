@@ -197,6 +197,14 @@ const validateFallbackMode = (event) => {
       <div class="form-text">{{ $t('config.parallax_frame_timing_desc') }}</div>
     </div>
 
+    <!-- Parallax: a frame's packets spread over a share of the frame interval -->
+    <div class="mb-3">
+      <label for="parallax_send_spread" class="form-label">{{ $t('config.parallax_send_spread') }}</label>
+      <input type="number" min="0" max="100" class="form-control" id="parallax_send_spread" placeholder="0"
+             v-model="config.parallax_send_spread" />
+      <div class="form-text">{{ $t('config.parallax_send_spread_desc') }}</div>
+    </div>
+
     <!-- SudoVDA Driver Status -->
     <div class="alert" :class="[vdisplay ? 'alert-warning' : 'alert-success']" v-if="platform === 'windows'">
       <i class="fa-solid fa-xl fa-circle-info"></i> SudoVDA Driver status: {{currentDriverStatus}}
