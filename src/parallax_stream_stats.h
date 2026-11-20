@@ -11,6 +11,10 @@
  * (under a lock of its own, which no pipeline thread takes). Nothing here changes what is captured, encoded or
  * sent. Config key: `parallax_stream_stats` (`disabled` = no lines; the counters still count).
  *
+ * The encode loop has two timing rules (`parallax_frame_timing`), and each has its own counts: `early_drop`,
+ * `snapped`, `snap_ms` and `resets` are upstream's rule, `slot_drop`, `regrid` and `offset_ms` the capture rule's.
+ * A line says which one ran (`timing=`); the other one's counts stay at zero.
+ *
  * The capture thread is shared by the sessions of a process, so the capture counters are the process's: with more
  * than one session, each session's line carries the same capture numbers (`shared_by` says how many sessions).
  */
@@ -144,6 +148,8 @@ namespace parallax_stream_stats {
     enc_snapped,  ///< Timestamps replaced by the expected (grid) time.
     enc_resets,  ///< Timestamps that restarted the grid (a quarter frame late or more; each encoder start has one).
     enc_rfi_fallbacks,  ///< Invalidation requests answered with a keyframe.
+    enc_slot_drops,  ///< Capture timing: images dropped as a second frame for a slot that was already used.
+    enc_regrids,  ///< Capture timing: frames the grid was set from (the first, and each one a whole interval or more late).
     // send
     snd_frames,  ///< Frames sent.
     snd_rfi,  ///< Frames sent as the answer to an invalidation request (frame type 5).
@@ -165,6 +171,7 @@ namespace parallax_stream_stats {
   /// A session's spreads.
   enum spread_e : std::size_t {
     spr_snap_ns,  ///< For enc_snapped: the image's time minus the grid time it was replaced by.
+    spr_offset_ns,  ///< Capture timing: a kept image's time minus the time of the slot it took.
     spr_frame_bytes,  ///< Encoded size of each frame sent.
     spr_idr_bytes,  ///< Encoded size of each keyframe sent (its count is the keyframes sent).
     spr_send_ns,  ///< From the send thread taking a frame to its last packet handed to the socket.
@@ -184,6 +191,7 @@ namespace parallax_stream_stats {
     int height = 0;
     int framerate_mfps = 0;  ///< The stream's rate in 1/1000 frames per second.
     int bitrate_kbps = 0;  ///< The encoder's bitrate.
+    bool capture_timing = false;  ///< The encode loop runs the capture timing rule (`parallax_frame_timing = capture`).
     std::uint32_t shared_by = 0;  ///< Sessions of this process alive when the report was taken.
 
     std::array<std::uint64_t, cap_count_n> capture {};
@@ -349,8 +357,9 @@ namespace parallax_stream_stats {
      * @param height Stream height in pixels.
      * @param framerate_mfps Stream rate in 1/1000 frames per second.
      * @param bitrate_kbps The encoder's bitrate.
+     * @param capture_timing The encode loop runs the capture timing rule (`parallax_frame_timing = capture`).
      */
-    void begin(bool enabled, int width, int height, int framerate_mfps, int bitrate_kbps) noexcept;
+    void begin(bool enabled, int width, int height, int framerate_mfps, int bitrate_kbps, bool capture_timing = false) noexcept;
 
     // The encode loop (the session's video thread).
 
@@ -373,6 +382,22 @@ namespace parallax_stream_stats {
         spread[spr_snap_ns].add(diff.count());
       } else {
         count[enc_resets].add();
+      }
+    }
+
+    /**
+     * @brief The capture timing rule decided about an image (`parallax_frame_timing = capture`).
+     * @param encode The image is encoded; otherwise it was a second frame for a used slot and is dropped.
+     * @param grid_set The grid was set from this image.
+     * @param offset The image's time minus its slot's time.
+     */
+    void capture_timing(bool encode, bool grid_set, std::chrono::nanoseconds offset) noexcept {
+      if (!encode) {
+        count[enc_slot_drops].add();
+      } else if (grid_set) {
+        count[enc_regrids].add();
+      } else {
+        spread[spr_offset_ns].add(offset.count());
       }
     }
 

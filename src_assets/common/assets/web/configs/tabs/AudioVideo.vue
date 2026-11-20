@@ -187,6 +187,16 @@ const validateFallbackMode = (event) => {
               default="true"
     ></Checkbox>
 
+    <!-- Parallax: the encode loop's frame timing -->
+    <div class="mb-3">
+      <label for="parallax_frame_timing" class="form-label">{{ $t('config.parallax_frame_timing') }}</label>
+      <select id="parallax_frame_timing" class="form-select" v-model="config.parallax_frame_timing">
+        <option value="upstream">{{ $t('config.parallax_frame_timing_upstream') }}</option>
+        <option value="capture">{{ $t('config.parallax_frame_timing_capture') }}</option>
+      </select>
+      <div class="form-text">{{ $t('config.parallax_frame_timing_desc') }}</div>
+    </div>
+
     <!-- SudoVDA Driver Status -->
     <div class="alert" :class="[vdisplay ? 'alert-warning' : 'alert-success']" v-if="platform === 'windows'">
       <i class="fa-solid fa-xl fa-circle-info"></i> SudoVDA Driver status: {{currentDriverStatus}}

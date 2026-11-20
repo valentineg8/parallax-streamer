@@ -2181,7 +2181,7 @@ namespace stream {
 
       session->config = config;
       // Parallax: stream statistics (no lines for an input-only session, which sends one blank frame)
-      session->parallax_stats.begin(config::video.parallax_stream_stats && !config.monitor.input_only, config.monitor.width, config.monitor.height, config.monitor.encodingFramerate, config.monitor.bitrate);
+      session->parallax_stats.begin(config::video.parallax_stream_stats && !config.monitor.input_only, config.monitor.width, config.monitor.height, config.monitor.encodingFramerate, config.monitor.bitrate, config::video.parallax_frame_timing == parallax_frame_timing::mode_e::capture);
 
       session->control.connect_data = launch_session.control_connect_data;
       session->control.feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);

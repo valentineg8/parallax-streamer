@@ -1519,6 +1519,44 @@ editing the `conf` file in a text editor. Use the examples as reference.
     </tr>
 </table>
 
+### parallax_frame_timing
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Parallax Streamer only. How the encode loop decides which captured frames are encoded and what
+            timestamp each one gets. The stream statistics line says which rule ran (`timing=`).
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            upstream
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            parallax_frame_timing = capture
+            @endcode</td>
+    </tr>
+    <tr>
+        <td rowspan="2">Choices</td>
+        <td>upstream</td>
+        <td>Unchanged: the loop keeps a grid with one slot per frame interval. A frame within a quarter interval
+            of its slot gets the slot's time as its timestamp, a frame a quarter interval late or more moves the
+            grid to its own time, and a frame more than a quarter interval early is dropped.</td>
+    </tr>
+    <tr>
+        <td>capture</td>
+        <td>Every frame is encoded with its own capture time as its timestamp. A frame is dropped only when it is
+            a second frame for a slot that is already used (more than half an interval before the next free
+            slot), which keeps the stream at its frame rate. The grid follows the frames slowly, so one late
+            frame does not move it; it is set again from a frame that is a whole interval or more late.</td>
+    </tr>
+</table>
+
 ## Network
 
 ### upnp

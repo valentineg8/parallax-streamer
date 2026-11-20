@@ -518,6 +518,7 @@ namespace config {
     false, // ignore_encoder_probe_failure
     true, // hdr_peak_from_client (Parallax)
     true, // parallax_stream_stats (Parallax)
+    parallax_frame_timing::mode_e::upstream, // parallax_frame_timing (Parallax)
   };
 
   audio_t audio {
@@ -1213,6 +1214,7 @@ namespace config {
     bool_f(vars, "ignore_encoder_probe_failure", video.ignore_encoder_probe_failure);
     bool_f(vars, "hdr_peak_from_client", video.hdr_peak_from_client);
     bool_f(vars, "parallax_stream_stats", video.parallax_stream_stats);
+    generic_f(vars, "parallax_frame_timing", video.parallax_frame_timing, parallax_frame_timing::mode_from_view);
 
     path_f(vars, "pkey", nvhttp.pkey);
     path_f(vars, "cert", nvhttp.cert);

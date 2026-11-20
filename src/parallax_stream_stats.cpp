@@ -145,6 +145,7 @@ namespace parallax_stream_stats {
     put("secs", number(report.seconds, 1));
     put("mode", std::to_string(report.width) + 'x' + std::to_string(report.height) + '@' + trimmed(report.framerate_mfps / 1000.0));
     put("target_mbps", number(report.bitrate_kbps / 1000.0, 1));
+    put("timing", report.capture_timing ? "capture" : "upstream");
 
     const auto capture_frames = report.capture[cap_paced] + report.capture[cap_groups];
     line += " | capture:";
@@ -171,6 +172,9 @@ namespace parallax_stream_stats {
     put("snap_ms", triple(report.spread[spr_snap_ns], 1e6, 2));
     put_count("resets", report.count[enc_resets]);
     put_count("starts", report.count[enc_starts]);
+    put_count("slot_drop", report.count[enc_slot_drops]);
+    put_count("regrid", report.count[enc_regrids]);
+    put("offset_ms", triple(report.spread[spr_offset_ns], 1e6, 2));
 
     line += " | send:";
     put_count("frames", report.count[snd_frames]);
@@ -236,13 +240,14 @@ namespace parallax_stream_stats {
     }
   }
 
-  void session_stats_t::begin(bool enabled, int width, int height, int framerate_mfps, int bitrate_kbps) noexcept {
+  void session_stats_t::begin(bool enabled, int width, int height, int framerate_mfps, int bitrate_kbps, bool capture_timing) noexcept {
     lines.store(enabled, std::memory_order_relaxed);
     totals.session = sessions_begun.fetch_add(1, std::memory_order_relaxed) + 1;
     totals.width = width;
     totals.height = height;
     totals.framerate_mfps = framerate_mfps;
     totals.bitrate_kbps = bitrate_kbps;
+    totals.capture_timing = capture_timing;
 
     bool alone = false;
     if (!registered) {
@@ -297,6 +302,7 @@ namespace parallax_stream_stats {
     report.height = totals.height;
     report.framerate_mfps = totals.framerate_mfps;
     report.bitrate_kbps = totals.bitrate_kbps;
+    report.capture_timing = totals.capture_timing;
     report.shared_by = sessions_alive.load(std::memory_order_relaxed);
 
     if (now > interval_start) {

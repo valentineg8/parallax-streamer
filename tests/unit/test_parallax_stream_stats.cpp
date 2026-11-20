@@ -290,6 +290,71 @@ TEST(ParallaxStreamStatsSessionTest, CountsAccumulateAndTheIntervalResets) {
   EXPECT_EQ(total.spread[stats::spr_host_tenth_ms].count, 4u);
 }
 
+TEST(ParallaxStreamStatsSessionTest, TheCaptureTimingRuleHasItsOwnCounts) {
+  stats::session_stats_t session;
+  session.begin(true, 3840, 2160, 90000, 79000, true);
+
+  // The first frame sets the grid, three take a slot, one is a second frame for a used slot, one comes after a gap
+  session.capture_timing(true, true, 0ns);
+  session.frame_encoded(true, true);
+  session.capture_timing(true, false, -1ms);
+  session.frame_encoded(true, false);
+  session.capture_timing(true, false, 3ms);
+  session.frame_encoded(true, false);
+  session.capture_timing(false, false, -7ms);
+  session.capture_timing(true, false, 1ms);
+  session.frame_encoded(true, false);
+  session.capture_timing(true, true, 0ns);
+  session.frame_encoded(true, false);
+  send_frame(session, 0ms, 1ms, 100000, true);
+
+  const auto report = session.due(at(20s));
+  ASSERT_TRUE(report);
+  EXPECT_TRUE(report->capture_timing);
+  EXPECT_EQ(report->count[stats::enc_new], 5u);
+  EXPECT_EQ(report->count[stats::enc_slot_drops], 1u);
+  EXPECT_EQ(report->count[stats::enc_regrids], 2u);
+  EXPECT_EQ(report->spread[stats::spr_offset_ns].count, 3u);
+  EXPECT_EQ(report->spread[stats::spr_offset_ns].min, -1000000);
+  EXPECT_EQ(report->spread[stats::spr_offset_ns].max, 3000000);
+  EXPECT_DOUBLE_EQ(report->spread[stats::spr_offset_ns].mean(), 1000000.0);
+
+  // Upstream's rule did not run: its counts stay at zero
+  EXPECT_EQ(report->count[stats::enc_dropped_early], 0u);
+  EXPECT_EQ(report->count[stats::enc_snapped], 0u);
+  EXPECT_EQ(report->count[stats::enc_resets], 0u);
+  EXPECT_EQ(report->spread[stats::spr_snap_ns].count, 0u);
+
+  const auto line = stats::format(*report, false);
+  EXPECT_NE(line.find(" target_mbps=79.0 timing=capture | capture: "), std::string::npos);
+  EXPECT_NE(line.find(" early_drop=0 snapped=0 snap_ms=- resets=0 starts=0 slot_drop=1 regrid=2 offset_ms=-1.00/1.00/3.00 | send: "), std::string::npos);
+
+  // The session's total says it too
+  EXPECT_TRUE(session.total().capture_timing);
+}
+
+TEST(ParallaxStreamStatsSessionTest, UpstreamTimingLeavesTheCaptureRulesCountsAtZero) {
+  stats::session_stats_t session;
+  session.begin(true, 3840, 2160, 90000, 79000);
+  session.timestamp(5s, 2777777ns);
+  session.frame_encoded(true, true);
+  session.timestamp(1ms, 2777777ns);
+  session.frame_encoded(true, false);
+  session.frame_dropped_early();
+  send_frame(session, 0ms, 1ms, 100000, true);
+
+  const auto report = session.due(at(20s));
+  ASSERT_TRUE(report);
+  EXPECT_FALSE(report->capture_timing);
+  EXPECT_EQ(report->count[stats::enc_dropped_early], 1u);
+  EXPECT_EQ(report->count[stats::enc_snapped], 1u);
+  EXPECT_EQ(report->count[stats::enc_resets], 1u);
+  EXPECT_EQ(report->count[stats::enc_slot_drops], 0u);
+  EXPECT_EQ(report->count[stats::enc_regrids], 0u);
+  EXPECT_EQ(report->spread[stats::spr_offset_ns].count, 0u);
+  EXPECT_NE(stats::format(*report, false).find(" resets=1 starts=0 slot_drop=0 regrid=0 offset_ms=- | send: "), std::string::npos);
+}
+
 TEST(ParallaxStreamStatsSessionTest, DisabledWritesNoLine) {
   stats::session_stats_t session;
   session.begin(false, 1920, 1080, 60000, 20000);
@@ -568,9 +633,9 @@ TEST(ParallaxStreamStatsLineTest, IntervalLine) {
 
   EXPECT_EQ(
     stats::format(report, false),
-    "Stream statistics: session=1 secs=20.0 mode=3840x2160@90 target_mbps=79.0"
+    "Stream statistics: session=1 secs=20.0 mode=3840x2160@90 target_mbps=79.0 timing=upstream"
     " | capture: frames=1798 fps=89.9 paced=1790 groups=8 late=5 late_ms=-0.40/0.60/1.90 skipped=2 paused=1 behind=0 idle=3 overshoot_ms=0.02/0.31/1.92 shared_by=1"
-    " | encode: frames=1800 new=1795 repeat=4 on_request=1 early_drop=3 snapped=1786 snap_ms=-1.20/0.01/2.10 resets=9 starts=1"
+    " | encode: frames=1800 new=1795 repeat=4 on_request=1 early_drop=3 snapped=1786 snap_ms=-1.20/0.01/2.10 resets=9 starts=1 slot_drop=0 regrid=0 offset_ms=-"
     " | send: frames=1800 fps=90.0 video_mbps=78.4 wire_mbps=94.6 frame_kb=12.1/108.9/412.3 packets=216000 idr=1 idr_kb=412.3/412.3/412.3 rfi=2 fec_skipped=0 send_ms=0.80/1.42/3.80 gap_ms=9.90/11.11/55.60 host_ms=2.9/3.6/9.8"
     " | client: idr_requests=1 rfi_requests=3 rfi_fallbacks=1 fec_reports=4 unrecoverable=1 lost_packets=57 worst_loss_pct=41.6 loss_stats=0 loss_stats_lost=0"
   );
@@ -598,9 +663,9 @@ TEST(ParallaxStreamStatsLineTest, SessionTotalLineOfAStillSession) {
 
   EXPECT_EQ(
     stats::format(report, true),
-    "Stream statistics, session total: session=12 secs=183.3 mode=2560x1440@119.88 target_mbps=39.5"
+    "Stream statistics, session total: session=12 secs=183.3 mode=2560x1440@119.88 target_mbps=39.5 timing=upstream"
     " | capture: frames=0 fps=0.0 paced=0 groups=0 late=0 late_ms=- skipped=0 paused=0 behind=0 idle=870 overshoot_ms=- shared_by=2"
-    " | encode: frames=4398 new=0 repeat=4398 on_request=0 early_drop=0 snapped=0 snap_ms=- resets=0 starts=0"
+    " | encode: frames=4398 new=0 repeat=4398 on_request=0 early_drop=0 snapped=0 snap_ms=- resets=0 starts=0 slot_drop=0 regrid=0 offset_ms=-"
     " | send: frames=4398 fps=24.0 video_mbps=0.2 wire_mbps=0.5 frame_kb=1.0/1.0/1.0 packets=8796 idr=0 idr_kb=- rfi=0 fec_skipped=0 send_ms=0.05/0.10/0.40 gap_ms=41.00/41.68/42.50 host_ms=-"
     " | client: idr_requests=0 rfi_requests=0 rfi_fallbacks=0 fec_reports=0 unrecoverable=0 lost_packets=0 worst_loss_pct=- loss_stats=0 loss_stats_lost=0"
   );
@@ -633,7 +698,7 @@ TEST(ParallaxStreamStatsLineTest, TheLinesReachTheLogAtInfo) {
   session.log_if_due(at(10s));
   session.log_if_due(at(20s));
   const auto number = std::to_string(session.number());
-  const auto head = "session=" + number + " secs=20.0 mode=1280x720@59.94 target_mbps=9.5 | capture: ";
+  const auto head = "session=" + number + " secs=20.0 mode=1280x720@59.94 target_mbps=9.5 timing=upstream | capture: ";
   EXPECT_TRUE(log_checker::line_starts_with(log_file, "Info: Stream statistics: " + head));
 
   send_frame(session, 21s, 1ms, 5000);

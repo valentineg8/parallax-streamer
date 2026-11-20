@@ -27,6 +27,7 @@ extern "C" {
 #include "input.h"
 #include "logging.h"
 #include "nvenc/nvenc_base.h"
+#include "parallax_frame_timing.h"
 #include "platform/common.h"
 #include "sync.h"
 #include "video.h"
@@ -1987,6 +1988,14 @@ namespace video {
     std::chrono::steady_clock::time_point encode_frame_timestamp;
     bool missing_frame_timestamp_warning_logged = false;
 
+    // Parallax: parallax_frame_timing = capture. Left empty (the default, upstream), the two tests of it
+    // below are false and the loop's timing is upstream's lines alone.
+    std::optional<parallax_frame_timing::capture_timing_t> parallax_capture_timing;
+    if (config::video.parallax_frame_timing == parallax_frame_timing::mode_e::capture) {
+      parallax_capture_timing.emplace(encode_frame_threshold);
+      BOOST_LOG(info) << "Frame timing: capture times (parallax_frame_timing = capture)"sv;
+    }
+
     while (true) {
       // Break out of the encoding loop if any of the following are true:
       // a) The stream is ending
@@ -2033,6 +2042,19 @@ namespace video {
           auto current_timestamp = *frame_timestamp;
           auto time_diff = current_timestamp - encode_frame_timestamp;
 
+          // Parallax: parallax_frame_timing = capture. The fork's rule decides whether the frame is encoded.
+          // A kept frame is then put exactly on upstream's grid (a difference of zero), so upstream's lines
+          // below neither drop it nor replace its timestamp: it is encoded with its own capture time.
+          if (parallax_capture_timing) {
+            const auto parallax_decision = parallax_capture_timing->frame(current_timestamp);
+            parallax_stats.capture_timing(parallax_decision.encode, parallax_decision.grid_set, parallax_decision.offset);
+            if (!parallax_decision.encode) {
+              continue;
+            }
+            encode_frame_timestamp = current_timestamp;
+            time_diff = time_diff.zero();
+          }
+
           // If new frame comes in way too fast, just drop
           if (time_diff < -frame_variation_threshold) {
             parallax_stats.frame_dropped_early();  // Parallax: stream statistics
@@ -2044,7 +2066,9 @@ namespace video {
             break;
           }
 
-          parallax_stats.timestamp(time_diff, frame_variation_threshold);  // Parallax: stream statistics, the test below
+          if (!parallax_capture_timing) {
+            parallax_stats.timestamp(time_diff, frame_variation_threshold);  // Parallax: stream statistics, the test below
+          }
           if (time_diff < frame_variation_threshold) {
             *frame_timestamp = encode_frame_timestamp;
           } else {
