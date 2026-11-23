@@ -13,10 +13,11 @@ made or endorsed by the authors of Apollo or Sunshine.
   and uses the drivers already on the PC; it doesn't install the Steam audio driver by default). Two additions,
   each with a config key that switches it off: the virtual display gets the HDR peak a client sends
   (`hdr_peak_from_client`), and the log gets one line of stream statistics per session every 20 seconds
-  (`parallax_stream_stats`). Two options that are off by default: the encoder can keep each frame's own capture
-  time and drop a frame only when its slot is already used (`parallax_frame_timing`), and a frame's packets can be
-  spread over a share of the frame interval instead of leaving at once (`parallax_send_spread`). Every other
-  config key, the file names and the protocol are Apollo's.
+  (`parallax_stream_stats`). Two changes to the stream that are on by default, each with a config key that
+  brings back Apollo's behaviour: the encoder keeps each frame's own capture time and drops a frame only when its
+  slot is already used (`parallax_frame_timing`; `upstream` is Apollo's rule), and a frame's packets are spread
+  over a quarter of the frame interval instead of leaving at once (`parallax_send_spread`; 0 is Apollo's pacing).
+  Every other config key, the file names and the protocol are Apollo's.
 - Building: as upstream's [docs/building.md](docs/building.md) for Windows (MSYS2 UCRT64), packaged with
   `cpack -G ZIP`.
 

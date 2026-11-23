@@ -1532,19 +1532,19 @@ editing the `conf` file in a text editor. Use the examples as reference.
     <tr>
         <td>Default</td>
         <td colspan="2">@code{}
-            upstream
+            capture
             @endcode</td>
     </tr>
     <tr>
         <td>Example</td>
         <td colspan="2">@code{}
-            parallax_frame_timing = capture
+            parallax_frame_timing = upstream
             @endcode</td>
     </tr>
     <tr>
         <td rowspan="2">Choices</td>
         <td>upstream</td>
-        <td>Unchanged: the loop keeps a grid with one slot per frame interval. A frame within a quarter interval
+        <td>Apollo's own rule, unchanged: the loop keeps a grid with one slot per frame interval. A frame within a quarter interval
             of its slot gets the slot's time as its timestamp, a frame a quarter interval late or more moves the
             grid to its own time, and a frame more than a quarter interval early is dropped.</td>
     </tr>
@@ -1564,8 +1564,8 @@ editing the `conf` file in a text editor. Use the examples as reference.
         <td>Description</td>
         <td colspan="2">
             Parallax Streamer only. The share of the stream's frame interval, in percent, over which the network
-            packets of a video frame (error correction included) are sent. At 0 a frame's packets leave as they
-            always did: in sends of up to 64 KiB, held to 80 % of 1 Gbps. Above 0 they leave in smaller sends,
+            packets of a video frame (error correction included) are sent. At 0 a frame's packets leave as in
+            Apollo: in sends of up to 64 KiB, held to 80 % of 1 Gbps. Above 0 they leave in smaller sends,
             evenly over that share of the interval, which delays a frame's last packet by up to that share (at
             90 FPS: 2.8 ms at 25, 5.6 ms at 50). A frame that could not leave within its share at the pace above
             is sent at that pace, a frame of a few packets is sent at once, and a frame's spread ends early when
@@ -1576,7 +1576,7 @@ editing the `conf` file in a text editor. Use the examples as reference.
     <tr>
         <td>Default</td>
         <td colspan="2">@code{}
-            0
+            25
             @endcode</td>
     </tr>
     <tr>
@@ -1586,7 +1586,7 @@ editing the `conf` file in a text editor. Use the examples as reference.
     <tr>
         <td>Example</td>
         <td colspan="2">@code{}
-            parallax_send_spread = 25
+            parallax_send_spread = 0
             @endcode</td>
     </tr>
 </table>

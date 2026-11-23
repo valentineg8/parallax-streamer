@@ -7,11 +7,11 @@
  *
  * Config key `parallax_send_spread`, a whole number from 0 to 100: the share of the stream's frame interval, in
  * percent, over which a frame's packets (parity included) leave.
- * - 0 (the default): not used. The send thread paces a frame as it always did: sends of up to 64 KiB, held to
- *   80 % of 1 Gbps in groups of a millisecond.
- * - above 0: the packets leave in smaller sends, evenly over that share of the interval, counted from the start
- *   of the frame's send. A frame that could not leave within its share at the pace above is not spread (that pace
- *   applies to it as before), and a frame of a few packets is sent at once.
+ * - 0: not used. The send thread paces a frame as upstream's does: sends of up to 64 KiB, held to 80 % of 1 Gbps
+ *   in groups of a millisecond.
+ * - above 0 (the default is 25): the packets leave in smaller sends, evenly over that share of the interval,
+ *   counted from the start of the frame's send. A frame that could not leave within its share at the pace above is
+ *   not spread (that pace applies to it as before), and a frame of a few packets is sent at once.
  *
  * This file only works out the schedule: packet counts and times in, due times out. It reads no clock, sends
  * nothing and keeps no state. The send thread does the waiting, with the timer it already has.

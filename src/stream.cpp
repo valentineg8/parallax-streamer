@@ -1490,7 +1490,7 @@ namespace stream {
         // Generic Segmentation Offload on Linux can't do more than 64.
         send_batch_size = std::min<size_t>(64, send_batch_size);
 
-        // Parallax: parallax_send_spread. At 0 (the default) no schedule is made, the tests of it below are
+        // Parallax: parallax_send_spread (25 by default). At 0 no schedule is made, the tests of it below are
         // false and the frame is paced by upstream's lines alone. A frame that is spread goes out in smaller
         // sends, each at its place in the frame's share of the interval.
         parallax_send_spread::schedule_t parallax_spread;

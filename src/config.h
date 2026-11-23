@@ -152,8 +152,8 @@ namespace config {
     bool ignore_encoder_probe_failure;
     bool hdr_peak_from_client;  ///< Parallax: give the virtual display the client's HDR peak (`parallaxHdrPeakNits`).
     bool parallax_stream_stats;  ///< Parallax: one statistics line per streaming session every 20 seconds in the log.
-    parallax_frame_timing::mode_e parallax_frame_timing;  ///< Parallax: the encode loop's timing rule (`upstream`, the default, or `capture`).
-    int parallax_send_spread;  ///< Parallax: the share of the frame interval, in percent, a frame's packets are spread over (0, the default: not used).
+    parallax_frame_timing::mode_e parallax_frame_timing;  ///< Parallax: the encode loop's timing rule (`capture`, the default, or `upstream`).
+    int parallax_send_spread;  ///< Parallax: the share of the frame interval, in percent, a frame's packets are spread over (25, the default; 0: not used).
   };
 
   struct audio_t {

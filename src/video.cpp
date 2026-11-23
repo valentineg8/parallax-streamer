@@ -1988,7 +1988,7 @@ namespace video {
     std::chrono::steady_clock::time_point encode_frame_timestamp;
     bool missing_frame_timestamp_warning_logged = false;
 
-    // Parallax: parallax_frame_timing = capture. Left empty (the default, upstream), the two tests of it
+    // Parallax: parallax_frame_timing = capture (the default). Left empty (upstream), the two tests of it
     // below are false and the loop's timing is upstream's lines alone.
     std::optional<parallax_frame_timing::capture_timing_t> parallax_capture_timing;
     if (config::video.parallax_frame_timing == parallax_frame_timing::mode_e::capture) {

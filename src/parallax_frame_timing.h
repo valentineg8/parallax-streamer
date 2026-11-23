@@ -6,13 +6,12 @@
  * Created: 2026-11-19
  *
  * Config key `parallax_frame_timing`:
- * - `upstream` (the default): the encode loop's own timing, unchanged. It keeps a grid with one slot per frame
- *   interval, replaces the timestamp of a frame within a quarter interval of its slot by the slot's time, moves
- *   the grid to a frame that is a quarter interval late or more, and drops a frame that is more than a quarter
- *   interval early.
- * - `capture`: the rule in this file. A frame is encoded with its own capture time. The grid only decides whether
- *   a frame is a second one for a slot that is already used (then it is dropped, which keeps the stream at its
- *   rate), and it follows the frames slowly instead of jumping to one late frame.
+ * - `upstream`: the encode loop's own timing, unchanged. It keeps a grid with one slot per frame interval, replaces
+ *   the timestamp of a frame within a quarter interval of its slot by the slot's time, moves the grid to a frame
+ *   that is a quarter interval late or more, and drops a frame that is more than a quarter interval early.
+ * - `capture` (the default): the rule in this file. A frame is encoded with its own capture time. The grid only
+ *   decides whether a frame is a second one for a slot that is already used (then it is dropped, which keeps the
+ *   stream at its rate), and it follows the frames slowly instead of jumping to one late frame.
  *
  * The rule is a function of the frames' capture times alone: it reads no clock and keeps no state outside its
  * object, so the encode loop of each session has its own.

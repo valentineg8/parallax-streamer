@@ -518,8 +518,8 @@ namespace config {
     false, // ignore_encoder_probe_failure
     true, // hdr_peak_from_client (Parallax)
     true, // parallax_stream_stats (Parallax)
-    parallax_frame_timing::mode_e::upstream, // parallax_frame_timing (Parallax)
-    0, // parallax_send_spread (Parallax)
+    parallax_frame_timing::mode_e::capture, // parallax_frame_timing (Parallax; upstream = upstream's rule)
+    25, // parallax_send_spread (Parallax; 0 = upstream's pacing)
   };
 
   audio_t audio {
