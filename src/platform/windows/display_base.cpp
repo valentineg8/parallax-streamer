@@ -325,6 +325,9 @@ namespace platf::dxgi {
           }
           break;
         case platf::capture_e::ok:
+          if (img_out && config::video.parallax_stream_stats) {  // Parallax: stream statistics, the frame's capture stage ends here
+            img_out->parallax_captured = std::chrono::steady_clock::now();
+          }
           if (!push_captured_image_cb(std::move(img_out), true)) {
             return capture_e::ok;
           }

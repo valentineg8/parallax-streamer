@@ -20,6 +20,12 @@
  *
  * The capture thread is shared by the sessions of a process, so the capture counters are the process's: with more
  * than one session, each session's line carries the same capture numbers (`shared_by` says how many sessions).
+ *
+ * The host's frame time (`host_ms`) is split into the four stages a frame passes on its way to the send thread
+ * (`split:`): capture, the one-image slot to the encode loop, convert and encode, the send queue. Each stage's end
+ * is stamped once per frame where it happens: capture stamps the image, the encode loop copies the stamps into the
+ * frame's packet, and the send thread reads them with the time it took the packet. With the lines off no stamp is
+ * taken (no clock read), and the frames count as `unstamped`.
  */
 #pragma once
 
@@ -43,6 +49,33 @@ namespace parallax_stream_stats {
 
   /// How often a session's line is written.
   constexpr std::chrono::seconds interval {20};
+
+  /// A host frame time from which on a frame is slow (`slow=` in the line), in 1/10 ms: 20 ms.
+  constexpr std::uint16_t slow_frame_tenths_of_ms = 200;
+
+  /// The stages of the host's frame time, in the order a frame passes them.
+  enum stage_e : std::size_t {
+    stage_capture,  ///< The frame's own time (the display's present) to capture handing the image on.
+    stage_slot,  ///< Handed on to the encode loop taking the image (the one-image slot).
+    stage_encode,  ///< Taken to the encoded frame put on the send queue (convert and encode).
+    stage_queue,  ///< On the send queue to the send thread taking it.
+    stage_n
+  };
+
+  /**
+   * @brief When one frame passed each point on its way to the send thread. A zero time point is a stamp not taken.
+   */
+  struct frame_stamps_t {
+    time_point present;  ///< The frame's own time from capture (the display's present), before the encode loop's timing.
+    time_point captured;  ///< Capture handed the image on to the encode loops.
+    time_point taken;  ///< The encode loop took the image.
+    time_point queued;  ///< The encoded frame was put on the send queue.
+
+    /// Every stamp was taken.
+    bool complete() const noexcept {
+      return present != time_point {} && captured != time_point {} && taken != time_point {} && queued != time_point {};
+    }
+  };
 
   /**
    * @brief A count that a pipeline thread adds to. Never reset: a reader remembers the value it saw last.
@@ -171,6 +204,13 @@ namespace parallax_stream_stats {
     cli_fec_reports,  ///< FEC blocks the client reported as recovered with parity or lost.
     cli_fec_unrecoverable,  ///< Of those: lost (fewer packets received than data packets).
     cli_lost_packets,  ///< Packets missing in the reported blocks.
+    // the host's frame time, split (frames with a host time)
+    spl_unstamped,  ///< Frames whose stages could not be split: a stamp was not taken.
+    spl_slow,  ///< Split frames whose host time was slow_frame_tenths_of_ms or more.
+    spl_slow_capture,  ///< Of those: the capture stage was the largest (then, in the order of stage_e, the others).
+    spl_slow_slot,
+    spl_slow_encode,
+    spl_slow_queue,
     count_n
   };
 
@@ -184,8 +224,15 @@ namespace parallax_stream_stats {
     spr_gap_ns,  ///< Between one frame's send start and the next one's.
     spr_host_tenth_ms,  ///< The host's frame time put in the frame header, in 1/10 ms (frames with a timestamp).
     spr_block_loss_permille,  ///< For cli_fec_reports: the block's missing packets per thousand sent.
+    spr_stage_capture_ns,  ///< Split frames: each stage's time, in the order of stage_e.
+    spr_stage_slot_ns,
+    spr_stage_encode_ns,
+    spr_stage_queue_ns,
     spread_n
   };
+
+  static_assert(spl_slow_queue - spl_slow_capture == stage_queue, "one slow count per stage, in the order of stage_e");
+  static_assert(spr_stage_queue_ns - spr_stage_capture_ns == stage_queue, "one spread per stage, in the order of stage_e");
 
   /**
    * @brief The numbers of one line: an interval, or a whole session.
@@ -428,12 +475,56 @@ namespace parallax_stream_stats {
       count[enc_rfi_fallbacks].add();
     }
 
+    /**
+     * @brief The encode loop took an image: the frame's stamps so far, kept for its packet (lines on only).
+     * @param present The image's own time, if capture gave it one.
+     * @param captured When capture handed the image on (zero: not stamped).
+     */
+    void image_taken(const std::optional<time_point> &present, time_point captured) noexcept {
+      if (enabled()) {
+        image_taken(present, captured, std::chrono::steady_clock::now());
+      }
+    }
+
+    /// image_taken() at a given time.
+    void image_taken(const std::optional<time_point> &present, time_point captured, time_point taken) noexcept {
+      if (enabled()) {
+        pending = {present.value_or(time_point {}), captured, taken, {}};
+      }
+    }
+
+    /**
+     * @brief The encoder puts a frame's packet on the send queue (lines on only). A frame from a new image gets
+     * the stamps of the image the loop took last; a repeat gets none. Either way they are used up.
+     * @param stamps The packet's.
+     * @param new_image The frame was encoded from a new image (it carries a timestamp).
+     */
+    void frame_queued(frame_stamps_t &stamps, bool new_image) noexcept {
+      if (enabled()) {
+        frame_queued(stamps, new_image, std::chrono::steady_clock::now());
+      }
+    }
+
+    /// frame_queued() at a given time.
+    void frame_queued(frame_stamps_t &stamps, bool new_image, time_point queued) noexcept {
+      if (enabled()) {
+        if (new_image && pending.taken != time_point {}) {
+          stamps = pending;
+          stamps.queued = queued;
+        }
+        pending = {};
+      }
+    }
+
     // The send path (the broadcast's video thread).
 
-    /// The host's frame time put in a frame's header, in 1/10 ms.
-    void host_frame_time(std::uint16_t tenths_of_ms) noexcept {
-      spread[spr_host_tenth_ms].add(tenths_of_ms);
-    }
+    /**
+     * @brief The host's frame time put in a frame's header, in 1/10 ms, and its split into stages.
+     * @param tenths_of_ms The host's frame time.
+     * @param stamps The frame's stamps, from its packet.
+     * @param taken_by_send When the send thread took the packet (the end of the queue stage).
+     */
+    void host_frame_time(std::uint16_t tenths_of_ms, const frame_stamps_t &stamps = {}, time_point taken_by_send = {}) noexcept;
 
     void fec_skipped() noexcept {
       count[snd_fec_skipped].add();
@@ -548,6 +639,7 @@ namespace parallax_stream_stats {
     std::atomic<std::int64_t> first_send_ns {0};
     std::atomic<std::int64_t> last_send_end_ns {0};
     std::optional<time_point> last_send_start;  // send thread only
+    frame_stamps_t pending;  // encode loop only: the stamps of the image it took last
 
     // The reader's (under reader_mutex once the session's threads run).
     std::atomic<bool> lines {false};

@@ -195,6 +195,19 @@ namespace parallax_stream_stats {
     put_count("spread_cut", report.count[snd_spread_cut]);
     put_count("spread_fallback", report.count[snd_spread_fallback]);
 
+    line += " | split:";
+    put_count("stamped", report.spread[spr_stage_capture_ns].count);
+    put_count("unstamped", report.count[spl_unstamped]);
+    put("capture_ms", triple(report.spread[spr_stage_capture_ns], 1e6, 2));
+    put("slot_ms", triple(report.spread[spr_stage_slot_ns], 1e6, 2));
+    put("encode_ms", triple(report.spread[spr_stage_encode_ns], 1e6, 2));
+    put("queue_ms", triple(report.spread[spr_stage_queue_ns], 1e6, 2));
+    put_count("slow", report.count[spl_slow]);
+    put_count("slow_capture", report.count[spl_slow_capture]);
+    put_count("slow_slot", report.count[spl_slow_slot]);
+    put_count("slow_encode", report.count[spl_slow_encode]);
+    put_count("slow_queue", report.count[spl_slow_queue]);
+
     line += " | client:";
     put_count("idr_requests", report.count[cli_idr_requests]);
     put_count("rfi_requests", report.count[cli_rfi_requests]);
@@ -271,6 +284,36 @@ namespace parallax_stream_stats {
       } else {
         seen_capture_spread[i] = capture_counters.spread[i].peek();
       }
+    }
+  }
+
+  void session_stats_t::host_frame_time(std::uint16_t tenths_of_ms, const frame_stamps_t &stamps, time_point taken_by_send) noexcept {
+    spread[spr_host_tenth_ms].add(tenths_of_ms);
+
+    if (!stamps.complete() || taken_by_send == time_point {}) {
+      count[spl_unstamped].add();
+      return;
+    }
+
+    const std::array<std::int64_t, stage_n> stage_ns {
+      to_ns(stamps.captured) - to_ns(stamps.present),
+      to_ns(stamps.taken) - to_ns(stamps.captured),
+      to_ns(stamps.queued) - to_ns(stamps.taken),
+      to_ns(taken_by_send) - to_ns(stamps.queued),
+    };
+
+    // The largest stage; on a tie the earlier one
+    std::size_t largest = 0;
+    for (std::size_t stage = 0; stage < stage_n; ++stage) {
+      spread[spr_stage_capture_ns + stage].add(stage_ns[stage]);
+      if (stage_ns[stage] > stage_ns[largest]) {
+        largest = stage;
+      }
+    }
+
+    if (tenths_of_ms >= slow_frame_tenths_of_ms) {
+      count[spl_slow].add();
+      count[spl_slow_capture + largest].add();
     }
   }
 

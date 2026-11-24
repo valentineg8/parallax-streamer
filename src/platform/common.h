@@ -381,6 +381,7 @@ namespace platf {
     std::int32_t row_pitch {};
 
     std::optional<std::chrono::steady_clock::time_point> frame_timestamp;
+    std::chrono::steady_clock::time_point parallax_captured {};  // Parallax: stream statistics, when capture handed the image on (zero: not stamped)
 
     virtual ~img_t() = default;
   };

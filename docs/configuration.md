@@ -1502,7 +1502,9 @@ editing the `conf` file in a text editor. Use the examples as reference.
             Parallax Streamer only. Writes one `Stream statistics:` line per streaming session to the log every
             20 seconds (info level), and one `Stream statistics, session total:` line when the session ends: what
             capture, the encode loop and the send path did, and the losses the client reported. It only counts and
-            logs; nothing that is captured, encoded or sent depends on it. Disabled: no lines.
+            logs; nothing that is captured, encoded or sent depends on it. Enabled, capture, the encode loop and the
+            encoder also read the clock once each per frame, so that the line can say where the host's frame time
+            went (`split:`). Disabled: no lines, and none of these clock reads.
         </td>
     </tr>
     <tr>

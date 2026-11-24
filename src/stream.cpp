@@ -1409,7 +1409,7 @@ namespace stream {
         uint16_t latency = duration_to_latency(std::chrono::steady_clock::now() - *packet->frame_timestamp);
         frame_header.frame_processing_latency = latency;
         frame_processing_latency_logger.collect_and_log(latency / 10.);
-        session->parallax_stats.host_frame_time(latency);  // Parallax: stream statistics
+        session->parallax_stats.host_frame_time(latency, packet->parallax_stamps, parallax_send_start);  // Parallax: stream statistics, with where the time went
       } else {
         frame_header.frame_processing_latency = 0;
       }

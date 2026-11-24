@@ -1473,6 +1473,7 @@ namespace video {
 
       if (av_packet && av_packet->pts == frame_nr) {
         packet->frame_timestamp = frame_timestamp;
+        parallax_stream_stats::thread_session().frame_queued(packet->parallax_stamps, frame_timestamp.has_value());  // Parallax: stream statistics
       }
 
       packet->replacements = &session.replacements;
@@ -1498,6 +1499,7 @@ namespace video {
     packet->channel_data = channel_data;
     packet->after_ref_frame_invalidation = encoded_frame.after_ref_frame_invalidation;
     packet->frame_timestamp = frame_timestamp;
+    parallax_stream_stats::thread_session().frame_queued(packet->parallax_stamps, frame_timestamp.has_value());  // Parallax: stream statistics
     packets->raise(std::move(packet));
 
     return 0;
@@ -2030,6 +2032,7 @@ namespace video {
       // Encode at a minimum FPS to avoid image quality issues with static content
       if (!requested_idr_frame || images->peek()) {
         if (auto img = images->pop(max_frametime)) {
+          parallax_stats.image_taken(img->frame_timestamp, img->parallax_captured);  // Parallax: stream statistics, the end of the frame's slot stage
           frame_timestamp = img->frame_timestamp;
           if (!frame_timestamp) {
             if (!missing_frame_timestamp_warning_logged) {
