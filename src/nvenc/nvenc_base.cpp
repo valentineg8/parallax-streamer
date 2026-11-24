@@ -524,10 +524,12 @@ namespace nvenc {
     pic_params.outputBitstream = output_bitstream;
     pic_params.completionEvent = async_event_handle;
 
+    parallax_stream_stats::thread_session().encode_point(parallax_stream_stats::point_submit_start);  // Parallax: stream statistics, the encode stage's parts
     if (nvenc_failed(nvenc->nvEncEncodePicture(encoder, &pic_params))) {
       BOOST_LOG(error) << "NvEnc: NvEncEncodePicture() failed: " << last_nvenc_error_string;
       return {};
     }
+    parallax_stream_stats::thread_session().encode_point(parallax_stream_stats::point_submit_end);  // Parallax: stream statistics
 
     NV_ENC_LOCK_BITSTREAM lock_bitstream = {min_struct_version(NV_ENC_LOCK_BITSTREAM_VER, 1, 2)};
     lock_bitstream.outputBitstream = output_bitstream;
@@ -537,6 +539,7 @@ namespace nvenc {
       BOOST_LOG(error) << "NvEnc: frame " << frame_index << " encode wait timeout";
       return {};
     }
+    parallax_stream_stats::thread_session().encode_point(parallax_stream_stats::point_wait_end);  // Parallax: stream statistics
 
     if (nvenc_failed(nvenc->nvEncLockBitstream(encoder, &lock_bitstream))) {
       BOOST_LOG(error) << "NvEnc: NvEncLockBitstream() failed: " << last_nvenc_error_string;

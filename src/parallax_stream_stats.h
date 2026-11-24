@@ -26,6 +26,12 @@
  * is stamped once per frame where it happens: capture stamps the image, the encode loop copies the stamps into the
  * frame's packet, and the send thread reads them with the time it took the packet. With the lines off no stamp is
  * taken (no clock read), and the frames count as `unstamped`.
+ *
+ * The encode stage is split once more (`encode_split:`): the convert's CPU side, NVENC's `nvEncEncodePicture`, the
+ * wait for NVENC's completion event, the lock and copy of the bitstream, and the rest, from six more stamps the
+ * encode thread takes for a frame from a new image. Beside them, when the GPU ran the convert's draws (D3D11
+ * timestamp queries read back a frame or more later, never waited on), and for each slow frame how long after its
+ * present the display presented the next frame.
  */
 #pragma once
 
@@ -62,6 +68,27 @@ namespace parallax_stream_stats {
     stage_n
   };
 
+  /// Points inside the encode stage, in the order a frame from a new image passes them (NVENC's encoder).
+  enum encode_point_e : std::size_t {
+    point_convert_start,  ///< Before `convert` (the image's keyed mutex, then the draws' submission).
+    point_convert_end,  ///< `convert` returned.
+    point_submit_start,  ///< Before `nvEncEncodePicture`.
+    point_submit_end,  ///< `nvEncEncodePicture` returned.
+    point_wait_end,  ///< The wait for NVENC's completion event ended.
+    point_encoded,  ///< `encode_frame` returned: the bitstream locked, copied out and unlocked.
+    point_n
+  };
+
+  /// The parts of the encode stage, from those points; together they are the encode stage.
+  enum encode_part_e : std::size_t {
+    part_convert,  ///< The convert's CPU side: the keyed mutex and the draws' submission.
+    part_submit,  ///< `nvEncEncodePicture`.
+    part_wait,  ///< The wait for NVENC's completion event (up to 100 ms).
+    part_lock,  ///< `nvEncLockBitstream`, the copy out, `nvEncUnlockBitstream`.
+    part_other,  ///< The rest: before the convert, between the convert and `nvEncEncodePicture`, after `encode_frame`.
+    part_n
+  };
+
   /**
    * @brief When one frame passed each point on its way to the send thread. A zero time point is a stamp not taken.
    */
@@ -70,12 +97,19 @@ namespace parallax_stream_stats {
     time_point captured;  ///< Capture handed the image on to the encode loops.
     time_point taken;  ///< The encode loop took the image.
     time_point queued;  ///< The encoded frame was put on the send queue.
+    std::array<time_point, point_n> encode {};  ///< Inside the encode stage, in the order of encode_point_e.
 
-    /// Every stamp was taken.
+    /// Every stamp of the four stages was taken.
     bool complete() const noexcept {
       return present != time_point {} && captured != time_point {} && taken != time_point {} && queued != time_point {};
     }
   };
+
+  /**
+   * @brief The encode stage's parts of a frame, in nanoseconds and in the order of encode_part_e.
+   * @return Nothing when a point inside the stage was not stamped or the points are out of order.
+   */
+  std::optional<std::array<std::int64_t, part_n>> encode_parts(const frame_stamps_t &stamps) noexcept;
 
   /**
    * @brief A count that a pipeline thread adds to. Never reset: a reader remembers the value it saw last.
@@ -211,6 +245,14 @@ namespace parallax_stream_stats {
     spl_slow_slot,
     spl_slow_encode,
     spl_slow_queue,
+    // the encode stage, split (split frames)
+    spl_untimed,  ///< Split frames whose encode stage could not be split: a point inside it was not stamped.
+    spl_slow_convert,  ///< Slow frames held most in the encode stage: its part that was the largest (in the order of encode_part_e).
+    spl_slow_submit,
+    spl_slow_wait,
+    spl_slow_lock,
+    spl_slow_other,
+    gpu_unread,  ///< Frames whose convert draws were not timed on the GPU: no free query, a disjoint interval, an error.
     count_n
   };
 
@@ -228,11 +270,21 @@ namespace parallax_stream_stats {
     spr_stage_slot_ns,
     spr_stage_encode_ns,
     spr_stage_queue_ns,
+    spr_part_convert_ns,  ///< Split frames: each part of the encode stage, in the order of encode_part_e.
+    spr_part_submit_ns,
+    spr_part_wait_ns,
+    spr_part_lock_ns,
+    spr_part_other_ns,
+    spr_slow_next_ns,  ///< Slow frames: the next split frame's present minus the slow frame's.
+    spr_gpu_delay_ns,  ///< When the GPU began a frame's convert draws, later than the quickest frame of the last seconds.
+    spr_gpu_draw_ns,  ///< How long the GPU took for a frame's convert draws.
     spread_n
   };
 
   static_assert(spl_slow_queue - spl_slow_capture == stage_queue, "one slow count per stage, in the order of stage_e");
   static_assert(spr_stage_queue_ns - spr_stage_capture_ns == stage_queue, "one spread per stage, in the order of stage_e");
+  static_assert(spl_slow_other - spl_slow_convert == part_other, "one slow count per part, in the order of encode_part_e");
+  static_assert(spr_part_other_ns - spr_part_convert_ns == part_other, "one spread per part, in the order of encode_part_e");
 
   /**
    * @brief The numbers of one line: an interval, or a whole session.
@@ -395,6 +447,51 @@ namespace parallax_stream_stats {
   std::optional<fec_report_t> parse_fec_report(std::string_view payload) noexcept;
 
   /**
+   * @brief How much later than usual the GPU began a frame's convert draws.
+   *
+   * D3D11 gives the GPU's timestamps no clock in common with the CPU's. So each frame's GPU start is held against
+   * its submission on the CPU clock: their difference is the two clocks' offset plus the frame's delay. The
+   * smallest difference of the last one to two seconds stands for the offset (windows of a second; an older
+   * window's smallest counts for up to ten seconds after it began, so that frames far apart still have one), and a
+   * frame's delay is how much later than the quickest recent frame the GPU began it. Not an absolute time: a delay
+   * every frame has (the driver's submission) is in the offset, and the first frame after a restart reads 0.
+   */
+  class gpu_start_delay_t {
+  public:
+    static constexpr std::chrono::seconds window {1};  ///< A new window of the smallest difference begins this often.
+    static constexpr std::chrono::seconds keep {10};  ///< The window before counts until this long after it began.
+    static constexpr std::chrono::seconds jump {1};  ///< A delay this large is a jump of the GPU's clock: start again.
+
+    /**
+     * @brief The frame's delay in nanoseconds.
+     * @param submitted When the frame's draws were submitted, on the CPU clock.
+     * @param start_ticks The GPU's timestamp before the draws.
+     * @param frequency The GPU's timestamp ticks per second (from the disjoint query).
+     * @return Nothing when the GPU's clock jumped or has no frequency (the reference then starts again).
+     */
+    std::optional<std::int64_t> delay_ns(time_point submitted, std::uint64_t start_ticks, std::uint64_t frequency) noexcept;
+
+    /// Forget the reference (after a disjoint interval: the GPU's clock may have changed).
+    void restart() noexcept {
+      reference.reset();
+      previous_start.reset();
+    }
+
+  private:
+    struct reference_t {
+      time_point cpu;
+      std::uint64_t ticks;
+      std::uint64_t frequency;
+    };
+
+    std::optional<reference_t> reference;
+    time_point window_start;
+    std::int64_t window_min = 0;
+    std::optional<time_point> previous_start;
+    std::int64_t previous_min = 0;
+  };
+
+  /**
    * @brief One session's counters and its line.
    */
   class session_stats_t {
@@ -489,7 +586,44 @@ namespace parallax_stream_stats {
     /// image_taken() at a given time.
     void image_taken(const std::optional<time_point> &present, time_point captured, time_point taken) noexcept {
       if (enabled()) {
-        pending = {present.value_or(time_point {}), captured, taken, {}};
+        pending = {present.value_or(time_point {}), captured, taken, {}, {}};
+      }
+    }
+
+    /**
+     * @brief A point inside the encode stage of the image the loop took last (lines on only). Nothing for a repeat:
+     * its frame has no image taken, so no clock is read.
+     */
+    void encode_point(encode_point_e point) noexcept {
+      if (enabled() && pending.taken != time_point {}) {
+        pending.encode[point] = std::chrono::steady_clock::now();
+      }
+    }
+
+    /// encode_point() at a given time.
+    void encode_point(encode_point_e point, time_point at) noexcept {
+      if (enabled() && pending.taken != time_point {}) {
+        pending.encode[point] = at;
+      }
+    }
+
+    /**
+     * @brief The GPU's timestamps around a frame's convert draws, read back a frame or more later (lines on only).
+     * @param submitted When the draws were submitted, on the CPU clock.
+     * @param start_ticks The GPU's timestamp before the draws.
+     * @param end_ticks The GPU's timestamp after them.
+     * @param frequency The GPU's timestamp ticks per second.
+     */
+    void gpu_convert(time_point submitted, std::uint64_t start_ticks, std::uint64_t end_ticks, std::uint64_t frequency) noexcept;
+
+    /**
+     * @brief A frame's convert draws could not be timed on the GPU.
+     * @param restart The GPU's clock can't be trusted across it (a disjoint interval, an error): start the reference again.
+     */
+    void gpu_convert_unread(bool restart) noexcept {
+      count[gpu_unread].add();
+      if (restart) {
+        gpu_start.restart();
       }
     }
 
@@ -519,7 +653,8 @@ namespace parallax_stream_stats {
     // The send path (the broadcast's video thread).
 
     /**
-     * @brief The host's frame time put in a frame's header, in 1/10 ms, and its split into stages.
+     * @brief The host's frame time put in a frame's header, in 1/10 ms, its split into stages and the encode
+     * stage's parts.
      * @param tenths_of_ms The host's frame time.
      * @param stamps The frame's stamps, from its packet.
      * @param taken_by_send When the send thread took the packet (the end of the queue stage).
@@ -639,7 +774,9 @@ namespace parallax_stream_stats {
     std::atomic<std::int64_t> first_send_ns {0};
     std::atomic<std::int64_t> last_send_end_ns {0};
     std::optional<time_point> last_send_start;  // send thread only
+    std::optional<time_point> slow_present;  // send thread only: the present of a slow frame whose next frame is to come
     frame_stamps_t pending;  // encode loop only: the stamps of the image it took last
+    gpu_start_delay_t gpu_start;  // encode loop only
 
     // The reader's (under reader_mutex once the session's threads run).
     std::atomic<bool> lines {false};

@@ -21,6 +21,7 @@ extern "C" {
 // local includes
 #include "display.h"
 #include "misc.h"
+#include "parallax_gpu_timing.h"
 #include "src/config.h"
 #include "src/logging.h"
 #include "src/nvenc/nvenc_config.h"
@@ -444,7 +445,9 @@ namespace platf::dxgi {
         }
 
         // Draw captured frame
+        parallax_gpu_timer.before_draws(device.get(), device_ctx.get());  // Parallax: stream statistics, the draws' GPU times
         draw(img_ctx.encoder_input_res, out_Y_or_YUV_viewports, out_UV_viewport);
+        parallax_gpu_timer.after_draws(device_ctx.get());  // Parallax: stream statistics
 
         // Release encoder mutex to allow capture code to reuse this image
         img_ctx.encoder_mutex->ReleaseSync(0);
@@ -964,6 +967,8 @@ namespace platf::dxgi {
     device_ctx_t device_ctx;
 
     texture2d_t output_texture;
+
+    parallax_gpu_timing::convert_timer_t parallax_gpu_timer;  // Parallax: stream statistics
   };
 
   class d3d_avcodec_encode_device_t: public avcodec_encode_device_t {

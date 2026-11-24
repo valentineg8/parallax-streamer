@@ -1504,7 +1504,9 @@ editing the `conf` file in a text editor. Use the examples as reference.
             capture, the encode loop and the send path did, and the losses the client reported. It only counts and
             logs; nothing that is captured, encoded or sent depends on it. Enabled, capture, the encode loop and the
             encoder also read the clock once each per frame, so that the line can say where the host's frame time
-            went (`split:`). Disabled: no lines, and none of these clock reads.
+            went (`split:`), and a few more times inside the encode stage with NVENC (`encode_split:`); on Windows
+            two GPU timestamp queries around the encoder's colour conversion are read back a frame later, never
+            waited on. Disabled: no lines, and none of these clock reads or queries.
         </td>
     </tr>
     <tr>

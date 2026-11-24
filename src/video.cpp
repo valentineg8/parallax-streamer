@@ -1486,6 +1486,7 @@ namespace video {
 
   int encode_nvenc(int64_t frame_nr, nvenc_encode_session_t &session, safe::mail_raw_t::queue_t<packet_t> &packets, void *channel_data, std::optional<std::chrono::steady_clock::time_point> frame_timestamp) {
     auto encoded_frame = session.encode_frame(frame_nr);
+    parallax_stream_stats::thread_session().encode_point(parallax_stream_stats::point_encoded);  // Parallax: stream statistics, the encode stage's parts
     if (encoded_frame.data.empty()) {
       BOOST_LOG(error) << "NvENC returned empty packet";
       return -1;
@@ -2064,10 +2065,12 @@ namespace video {
             continue;
           }
 
+          parallax_stats.encode_point(parallax_stream_stats::point_convert_start);  // Parallax: stream statistics, the encode stage's parts
           if (session->convert(*img)) {
             BOOST_LOG(error) << "Could not convert image"sv;
             break;
           }
+          parallax_stats.encode_point(parallax_stream_stats::point_convert_end);  // Parallax: stream statistics
 
           if (!parallax_capture_timing) {
             parallax_stats.timestamp(time_diff, frame_variation_threshold);  // Parallax: stream statistics, the test below

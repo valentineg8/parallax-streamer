@@ -39,6 +39,38 @@ namespace {
     session.host_frame_time(tenths_of_ms, stamps, at(sent));
   }
 
+  // The points inside one frame's encode stage, each from the frame's present: the convert's start and end,
+  // nvEncEncodePicture's start and end, the end of the wait for NVENC's completion event, encode_frame's return
+  struct points_t {
+    std::chrono::nanoseconds convert_start;
+    std::chrono::nanoseconds convert_end;
+    std::chrono::nanoseconds submit_start;
+    std::chrono::nanoseconds submit_end;
+    std::chrono::nanoseconds wait_end;
+    std::chrono::nanoseconds encoded;
+  };
+
+  // split_frame() with the encode stage's points
+  void parts_frame(stats::session_stats_t &session, std::chrono::nanoseconds present, std::chrono::nanoseconds captured, std::chrono::nanoseconds taken, const points_t &points, std::chrono::nanoseconds queued, std::chrono::nanoseconds sent, std::uint16_t tenths_of_ms) {
+    stats::frame_stamps_t stamps;
+    session.image_taken(at(present), at(captured), at(taken));
+    session.encode_point(stats::point_convert_start, at(points.convert_start));
+    session.encode_point(stats::point_convert_end, at(points.convert_end));
+    session.encode_point(stats::point_submit_start, at(points.submit_start));
+    session.encode_point(stats::point_submit_end, at(points.submit_end));
+    session.encode_point(stats::point_wait_end, at(points.wait_end));
+    session.encode_point(stats::point_encoded, at(points.encoded));
+    session.frame_queued(stamps, true, at(queued));
+    session.host_frame_time(tenths_of_ms, stamps, at(sent));
+  }
+
+  constexpr std::uint64_t gpu_ghz = 1000000000;  // GPU timestamp ticks per second: one a nanosecond
+
+  // A GPU timestamp: the GPU's clock is the CPU's plus 5 s, so at 1 GHz a tick is a nanosecond of `at()`
+  std::uint64_t gpu_ticks(std::chrono::nanoseconds cpu) {
+    return (std::uint64_t) (5s + cpu).count();
+  }
+
   // A frame FEC status message as the client sends it (big-endian, 21 bytes)
   std::string fec_report(std::uint32_t frame, std::uint16_t missing, std::uint16_t data, std::uint16_t parity, std::uint16_t received_data, std::uint16_t received_parity) {
     std::string bytes;
@@ -677,7 +709,7 @@ TEST(ParallaxStreamStatsSplitTest, EachStageIsTimedFromTheFramesStamps) {
   EXPECT_EQ(report->count[stats::spl_slow], 0u);
 
   const auto line = stats::format(*report, false);
-  EXPECT_NE(line.find(" spread_fallback=0 | split: stamped=3 unstamped=0 capture_ms=0.50/1.50/3.00 slot_ms=0.10/0.27/0.50 encode_ms=1.50/2.00/2.50 queue_ms=0.10/0.20/0.30 slow=0 slow_capture=0 slow_slot=0 slow_encode=0 slow_queue=0 | client: "), std::string::npos);
+  EXPECT_NE(line.find(" spread_fallback=0 | split: stamped=3 unstamped=0 capture_ms=0.50/1.50/3.00 slot_ms=0.10/0.27/0.50 encode_ms=1.50/2.00/2.50 queue_ms=0.10/0.20/0.30 slow=0 slow_capture=0 slow_slot=0 slow_encode=0 slow_queue=0 | encode_split: timed=0 untimed=3 convert_ms=- submit_ms=- wait_ms=- lock_ms=- other_ms=- slow_convert=0 slow_submit=0 slow_wait=0 slow_lock=0 slow_other=0 slow_next_ms=- gpu_read=0 gpu_unread=0 gpu_delay_ms=- gpu_draw_ms=- | client: "), std::string::npos);
 }
 
 TEST(ParallaxStreamStatsSplitTest, ASlowFrameCountsForItsLargestStage) {
@@ -707,7 +739,7 @@ TEST(ParallaxStreamStatsSplitTest, ASlowFrameCountsForItsLargestStage) {
   EXPECT_EQ(report->count[stats::spl_slow_queue], 3u);
   EXPECT_EQ(report->spread[stats::spr_stage_encode_ns].max, 40000000);
   EXPECT_EQ(report->spread[stats::spr_stage_queue_ns].max, 50000000);
-  EXPECT_NE(stats::format(*report, false).find(" slow=7 slow_capture=2 slow_slot=1 slow_encode=1 slow_queue=3 | client: "), std::string::npos);
+  EXPECT_NE(stats::format(*report, false).find(" slow=7 slow_capture=2 slow_slot=1 slow_encode=1 slow_queue=3 | encode_split: timed=0 untimed=8 "), std::string::npos);
 
   // The session's total holds both intervals
   split_frame(session, 20s, 20s + 1ms, 20s + 2ms, 20s + 25ms, 20s + 25100us, 251);  // encode
@@ -835,6 +867,299 @@ TEST(ParallaxStreamStatsSplitTest, TheEncoderFindsTheStampsThroughItsThread) {
   other.join();
 }
 
+TEST(ParallaxStreamStatsEncodeSplitTest, EachPartIsTimedFromTheFramesPoints) {
+  stats::session_stats_t session;
+  session.begin(true, 3840, 2160, 90000, 79000);
+  send_frame(session, 0ms, 1ms, 1000);
+
+  // Convert 0.2 ms, submit 0.1, wait 2.0, lock 0.2, the rest 0.05 + 0.05 + 0.05: the encode stage's 2.65 ms
+  parts_frame(session, 0ms, 1ms, 1200us, {1250us, 1450us, 1500us, 1600us, 3600us, 3800us}, 3850us, 3900us, 39);
+  // Convert 0.5, submit 0.3, wait 3.0, lock 0.1, the rest 0.11 (all after encode_frame): 4.01 ms
+  parts_frame(session, 11ms, 12ms, 12100us, {12100us, 12600us, 12600us, 12900us, 15900us, 16000us}, 16110us, 16200us, 52);
+
+  const auto report = session.due(at(20s));
+  ASSERT_TRUE(report);
+  EXPECT_EQ(report->count[stats::spl_untimed], 0u);
+  const auto &convert = report->spread[stats::spr_part_convert_ns];
+  EXPECT_EQ(convert.count, 2u);
+  EXPECT_EQ(convert.min, 200000);
+  EXPECT_EQ(convert.max, 500000);
+  const auto &submit = report->spread[stats::spr_part_submit_ns];
+  EXPECT_EQ(submit.min, 100000);
+  EXPECT_EQ(submit.max, 300000);
+  const auto &wait = report->spread[stats::spr_part_wait_ns];
+  EXPECT_EQ(wait.min, 2000000);
+  EXPECT_EQ(wait.max, 3000000);
+  const auto &lock = report->spread[stats::spr_part_lock_ns];
+  EXPECT_EQ(lock.min, 100000);
+  EXPECT_EQ(lock.max, 200000);
+  const auto &other = report->spread[stats::spr_part_other_ns];
+  EXPECT_EQ(other.min, 110000);
+  EXPECT_EQ(other.max, 150000);
+
+  // The parts add up to the encode stage
+  std::int64_t parts = 0;
+  for (std::size_t part = 0; part < stats::part_n; ++part) {
+    parts += report->spread[stats::spr_part_convert_ns + part].sum;
+  }
+  EXPECT_EQ(parts, report->spread[stats::spr_stage_encode_ns].sum);
+  EXPECT_EQ(report->spread[stats::spr_stage_encode_ns].sum, 2650000 + 4010000);
+
+  const auto line = stats::format(*report, false);
+  EXPECT_NE(line.find(" slow_queue=0 | encode_split: timed=2 untimed=0 convert_ms=0.20/0.35/0.50 submit_ms=0.10/0.20/0.30 wait_ms=2.00/2.50/3.00 lock_ms=0.10/0.15/0.20 other_ms=0.11/0.13/0.15 slow_convert=0 slow_submit=0 slow_wait=0 slow_lock=0 slow_other=0 slow_next_ms=- gpu_read=0 gpu_unread=0 gpu_delay_ms=- gpu_draw_ms=- | client: "), std::string::npos);
+}
+
+TEST(ParallaxStreamStatsEncodeSplitTest, ASlowFrameHeldInTheEncodeStageCountsForItsLargestPart) {
+  stats::session_stats_t session;
+  session.begin(true, 3840, 2160, 90000, 79000);
+  send_frame(session, 0ms, 1ms, 1000);
+
+  // Slow frames held most in the encode stage, each with one part holding most of it
+  parts_frame(session, 0ms, 1ms, 1500us, {1500us, 2ms, 2ms, 2500us, 30ms, 30500us}, 30500us, 30600us, 306);  // wait
+  parts_frame(session, 0ms, 1ms, 1500us, {1500us, 25ms, 25ms, 25500us, 26ms, 26200us}, 26200us, 26300us, 263);  // convert
+  parts_frame(session, 0ms, 1ms, 1500us, {1500us, 2ms, 2ms, 24ms, 25ms, 25200us}, 25200us, 25300us, 253);  // submit
+  parts_frame(session, 0ms, 1ms, 1500us, {1500us, 2ms, 2ms, 2500us, 3ms, 24ms}, 24ms, 24100us, 241);  // lock
+  parts_frame(session, 0ms, 1ms, 1500us, {20ms, 20500us, 20500us, 21ms, 22ms, 22500us}, 22500us, 22600us, 226);  // the rest
+  parts_frame(session, 0ms, 1ms, 1ms, {1ms, 11ms, 11ms, 11ms, 21ms, 21ms}, 21ms, 21100us, 211);  // a tie of convert and wait: the earlier, convert
+
+  // A slow frame held most in the queue: no part counts it
+  parts_frame(session, 0ms, 1ms, 1500us, {1500us, 2ms, 2ms, 2500us, 4ms, 4500us}, 4500us, 30ms, 300);
+  // Not slow: no part counts it either
+  parts_frame(session, 0ms, 1ms, 1500us, {1500us, 2ms, 2ms, 2500us, 19ms, 19500us}, 19500us, 19600us, 196);
+
+  const auto report = session.due(at(20s));
+  ASSERT_TRUE(report);
+  EXPECT_EQ(report->count[stats::spl_slow], 7u);
+  EXPECT_EQ(report->count[stats::spl_slow_encode], 6u);
+  EXPECT_EQ(report->count[stats::spl_slow_queue], 1u);
+  EXPECT_EQ(report->count[stats::spl_slow_convert], 2u);
+  EXPECT_EQ(report->count[stats::spl_slow_submit], 1u);
+  EXPECT_EQ(report->count[stats::spl_slow_wait], 1u);
+  EXPECT_EQ(report->count[stats::spl_slow_lock], 1u);
+  EXPECT_EQ(report->count[stats::spl_slow_other], 1u);
+  EXPECT_EQ(report->spread[stats::spr_part_wait_ns].max, 27500000);
+  EXPECT_NE(stats::format(*report, false).find(" slow_convert=2 slow_submit=1 slow_wait=1 slow_lock=1 slow_other=1 "), std::string::npos);
+
+  // The session's total holds both intervals
+  parts_frame(session, 20s, 20s + 1ms, 20s + 2ms, {20s + 2ms, 20s + 3ms, 20s + 3ms, 20s + 4ms, 20s + 28ms, 20s + 29ms}, 20s + 29ms, 20s + 29100us, 291);  // wait
+  const auto total = session.total();
+  EXPECT_EQ(total.spread[stats::spr_part_wait_ns].count, 9u);
+  EXPECT_EQ(total.count[stats::spl_slow_wait], 2u);
+  EXPECT_EQ(total.count[stats::spl_slow_encode], 7u);
+}
+
+TEST(ParallaxStreamStatsEncodeSplitTest, AFrameWithAMissingOrMisorderedPointIsUntimed) {
+  stats::session_stats_t session;
+  session.begin(true, 3840, 2160, 90000, 79000);
+  send_frame(session, 0ms, 1ms, 1000);
+
+  // The encoder stamped nothing inside the stage (an encoder other than NVENC's): split, but untimed
+  split_frame(session, 0ms, 1ms, 2ms, 25ms, 25100us, 251);
+
+  // One point missing: no wait end
+  {
+    stats::frame_stamps_t stamps;
+    session.image_taken(at(0ms), at(1ms), at(2ms));
+    session.encode_point(stats::point_convert_start, at(2ms));
+    session.encode_point(stats::point_convert_end, at(3ms));
+    session.encode_point(stats::point_submit_start, at(3ms));
+    session.encode_point(stats::point_submit_end, at(4ms));
+    session.encode_point(stats::point_encoded, at(5ms));
+    session.frame_queued(stamps, true, at(5ms));
+    EXPECT_TRUE(stamps.complete());
+    EXPECT_FALSE(stats::encode_parts(stamps));
+    session.host_frame_time(51, stamps, at(5100us));
+  }
+
+  // Out of order: the convert before the take, and the queue before encode_frame's return
+  parts_frame(session, 0ms, 1ms, 2ms, {1500us, 3ms, 3ms, 4ms, 5ms, 6ms}, 6ms, 6100us, 61);
+  parts_frame(session, 0ms, 1ms, 2ms, {2ms, 3ms, 3ms, 4ms, 5ms, 7ms}, 6ms, 7100us, 71);
+
+  // A frame that is not split at all is not counted here (it is unstamped)
+  session.host_frame_time(40);
+
+  // One frame with everything
+  parts_frame(session, 0ms, 1ms, 2ms, {2ms, 3ms, 3ms, 4ms, 5ms, 6ms}, 6ms, 6100us, 61);
+
+  const auto report = session.due(at(20s));
+  ASSERT_TRUE(report);
+  EXPECT_EQ(report->spread[stats::spr_stage_capture_ns].count, 5u);
+  EXPECT_EQ(report->count[stats::spl_unstamped], 1u);
+  EXPECT_EQ(report->count[stats::spl_untimed], 4u);
+  EXPECT_EQ(report->spread[stats::spr_part_convert_ns].count, 1u);
+
+  // The untimed slow frame still counts as slow_encode, for no part
+  EXPECT_EQ(report->count[stats::spl_slow_encode], 1u);
+  EXPECT_EQ(report->count[stats::spl_slow_convert] + report->count[stats::spl_slow_submit] + report->count[stats::spl_slow_wait] + report->count[stats::spl_slow_lock] + report->count[stats::spl_slow_other], 0u);
+  EXPECT_NE(stats::format(*report, false).find(" | encode_split: timed=1 untimed=4 convert_ms=1.00/1.00/1.00 "), std::string::npos);
+}
+
+TEST(ParallaxStreamStatsEncodeSplitTest, ARepeatStampsNoPointAndTheLinesOffNone) {
+  stats::session_stats_t session;
+  session.begin(true, 3840, 2160, 90000, 79000);
+
+  // A repeat: no image taken since the last frame was queued, so its encoder's points are not stamped
+  session.encode_point(stats::point_submit_start, at(1ms));
+  session.encode_point(stats::point_encoded, at(2ms));
+  session.image_taken(at(10ms), at(11ms), at(12ms));
+  stats::frame_stamps_t next;
+  session.frame_queued(next, true, at(20ms));
+  EXPECT_TRUE(next.complete());
+  for (const auto &point : next.encode) {
+    EXPECT_EQ(point, stats::time_point {});
+  }
+
+  // After an image dropped by the encode loop, the repeat that follows queues no points
+  session.image_taken(at(30ms), at(31ms), at(32ms));
+  session.encode_point(stats::point_submit_start, at(40ms));
+  stats::frame_stamps_t repeat;
+  session.frame_queued(repeat, false, at(42ms));
+  EXPECT_EQ(repeat.encode[stats::point_submit_start], stats::time_point {});
+
+  // With the lines off nothing is stamped
+  stats::session_stats_t off;
+  off.begin(false, 3840, 2160, 90000, 79000);
+  off.image_taken(at(0ms), at(1ms), at(2ms));
+  off.encode_point(stats::point_convert_start, at(3ms));
+  off.encode_point(stats::point_convert_end);
+  stats::frame_stamps_t stamps;
+  off.frame_queued(stamps, true, at(4ms));
+  EXPECT_EQ(stamps.encode[stats::point_convert_start], stats::time_point {});
+  EXPECT_EQ(stamps.encode[stats::point_convert_end], stats::time_point {});
+}
+
+TEST(ParallaxStreamStatsEncodeSplitTest, TheEncoderStampsItsPointsThroughItsThread) {
+  stats::session_stats_t session;
+  session.begin(true, 3840, 2160, 90000, 79000);
+
+  // As the encode loop, the encoder and NVENC's encode_frame do it on one thread, with the clock
+  stats::bind_thread(&session);
+  const auto now = std::chrono::steady_clock::now();
+  session.image_taken(now - 5ms, now - 1ms);
+  for (std::size_t point = 0; point < stats::point_n; ++point) {
+    stats::thread_session().encode_point((stats::encode_point_e) point);
+  }
+  stats::frame_stamps_t stamps;
+  stats::thread_session().frame_queued(stamps, true);
+  stats::bind_thread(nullptr);
+
+  EXPECT_TRUE(stamps.complete());
+  const auto parts = stats::encode_parts(stamps);
+  ASSERT_TRUE(parts);
+  for (const auto part : *parts) {
+    EXPECT_LE(0, part);
+  }
+}
+
+TEST(ParallaxStreamStatsEncodeSplitTest, TheNextPresentAfterASlowFrame) {
+  stats::session_stats_t session;
+  session.begin(true, 3840, 2160, 90000, 79000);
+  send_frame(session, 0ms, 1ms, 1000);
+
+  // A slow frame; the next one was presented 33 ms after it
+  split_frame(session, 0ms, 1ms, 2ms, 30ms, 30100us, 301);
+  split_frame(session, 33ms, 34ms, 34100us, 37ms, 37100us, 41);
+
+  // Two slow frames in a row: each one's next present
+  split_frame(session, 100ms, 101ms, 102ms, 130ms, 130100us, 301);
+  split_frame(session, 130ms, 131ms, 132ms, 155ms, 155100us, 251);
+  split_frame(session, 141ms, 156ms, 156100us, 158ms, 158100us, 171);
+
+  // A frame without stamps in between is not the next one
+  split_frame(session, 200ms, 201ms, 202ms, 225ms, 225100us, 251);
+  session.host_frame_time(40);
+  split_frame(session, 245ms, 246ms, 247ms, 249ms, 249100us, 41);
+
+  // Frames that are not slow have none
+  split_frame(session, 300ms, 301ms, 302ms, 304ms, 304100us, 41);
+  split_frame(session, 311ms, 312ms, 313ms, 315ms, 315100us, 41);
+
+  // A slow frame at the end of the interval: its next present counts in the next one
+  split_frame(session, 400ms, 401ms, 402ms, 430ms, 430100us, 301);
+
+  const auto report = session.due(at(20s));
+  ASSERT_TRUE(report);
+  const auto &next = report->spread[stats::spr_slow_next_ns];
+  EXPECT_EQ(next.count, 4u);
+  EXPECT_EQ(next.min, 11000000);
+  EXPECT_EQ(next.max, 45000000);
+  EXPECT_EQ(next.sum, 33000000 + 30000000 + 11000000 + 45000000);
+  EXPECT_NE(stats::format(*report, false).find(" slow_next_ms=11.00/29.75/45.00 "), std::string::npos);
+
+  split_frame(session, 20s + 422ms, 20s + 423ms, 20s + 424ms, 20s + 426ms, 20s + 426100us, 41);
+  const auto total = session.total();
+  EXPECT_EQ(total.spread[stats::spr_slow_next_ns].count, 5u);
+  EXPECT_EQ(total.spread[stats::spr_slow_next_ns].max, 20022000000);
+}
+
+TEST(ParallaxStreamStatsGpuTest, TheStartDelayIsHeldAgainstTheQuickestRecentFrame) {
+  stats::gpu_start_delay_t gpu;
+
+  // Each frame reaches the GPU 0.1 ms after its submission; the first one is the reference
+  EXPECT_EQ(gpu.delay_ns(at(0ms), gpu_ticks(100us), gpu_ghz), 0);
+  EXPECT_EQ(gpu.delay_ns(at(11ms), gpu_ticks(11ms + 100us), gpu_ghz), 0);
+
+  // One frame the GPU began 25 ms late
+  EXPECT_EQ(gpu.delay_ns(at(22ms), gpu_ticks(22ms + 25100us), gpu_ghz), 25000000);
+  EXPECT_EQ(gpu.delay_ns(at(33ms), gpu_ticks(33ms + 100us), gpu_ghz), 0);
+
+  // A quicker frame (0.05 ms) is the new least: it reads 0 and the usual ones 0.05 ms
+  EXPECT_EQ(gpu.delay_ns(at(44ms), gpu_ticks(44ms + 50us), gpu_ghz), 0);
+  EXPECT_EQ(gpu.delay_ns(at(55ms), gpu_ticks(55ms + 100us), gpu_ghz), 50000);
+
+  // The next window keeps the one before's least; the window after that one no longer does
+  EXPECT_EQ(gpu.delay_ns(at(1100ms), gpu_ticks(1100ms + 100us), gpu_ghz), 50000);
+  EXPECT_EQ(gpu.delay_ns(at(2150ms), gpu_ticks(2150ms + 100us), gpu_ghz), 0);
+
+  // Frames far apart: a window's least counts until 10 s after it began
+  EXPECT_EQ(gpu.delay_ns(at(11100ms), gpu_ticks(11100ms + 2100us), gpu_ghz), 2000000);
+  EXPECT_EQ(gpu.delay_ns(at(22200ms), gpu_ticks(22200ms + 3100us), gpu_ghz), 0);
+
+  // A jump of the GPU's clock (a second or more): not a delay, and the reference starts again from that frame
+  EXPECT_FALSE(gpu.delay_ns(at(22211ms), gpu_ticks(22211ms + 1500ms), gpu_ghz));
+  EXPECT_EQ(gpu.delay_ns(at(22222ms), gpu_ticks(22222ms + 1500ms), gpu_ghz), 0);
+  EXPECT_EQ(gpu.delay_ns(at(22233ms), gpu_ticks(22233ms + 1520ms), gpu_ghz), 20000000);
+
+  // No frequency: nothing; another frequency: a new reference, then its ticks (10 MHz: 100 ns each)
+  EXPECT_FALSE(gpu.delay_ns(at(23s), 1000, 0));
+  EXPECT_EQ(gpu.delay_ns(at(24s), 1000000, 10000000), 0);
+  EXPECT_EQ(gpu.delay_ns(at(24s + 11ms), 1000000 + 110000 + 20000, 10000000), 2000000);
+
+  // After a restart the next frame is the reference again
+  gpu.restart();
+  EXPECT_EQ(gpu.delay_ns(at(25s), gpu_ticks(25s + 9ms), gpu_ghz), 0);
+}
+
+TEST(ParallaxStreamStatsGpuTest, TheConvertsGpuTimesAreCounted) {
+  stats::session_stats_t session;
+  session.begin(true, 3840, 2160, 90000, 79000);
+  send_frame(session, 0ms, 1ms, 1000);
+
+  // The reference (delay 0, draws 0.3 ms), then a frame begun 20 ms late (draws 0.5 ms)
+  session.gpu_convert(at(0ms), gpu_ticks(100us), gpu_ticks(400us), gpu_ghz);
+  session.gpu_convert(at(11ms), gpu_ticks(31100us), gpu_ticks(31600us), gpu_ghz);
+
+  // A frame with every query still in flight, then one whose timestamps make no sense: the reference starts again
+  session.gpu_convert_unread(false);
+  session.gpu_convert(at(22ms), gpu_ticks(22100us), gpu_ticks(22ms), gpu_ghz);
+
+  // After the restart: delay 0, draws 0.4 ms
+  session.gpu_convert(at(33ms), gpu_ticks(43100us), gpu_ticks(43500us), gpu_ghz);
+
+  const auto report = session.due(at(20s));
+  ASSERT_TRUE(report);
+  EXPECT_EQ(report->count[stats::gpu_unread], 2u);
+  const auto &delay = report->spread[stats::spr_gpu_delay_ns];
+  EXPECT_EQ(delay.count, 3u);
+  EXPECT_EQ(delay.min, 0);
+  EXPECT_EQ(delay.max, 20000000);
+  const auto &draw = report->spread[stats::spr_gpu_draw_ns];
+  EXPECT_EQ(draw.count, 3u);
+  EXPECT_EQ(draw.min, 300000);
+  EXPECT_EQ(draw.max, 500000);
+  EXPECT_NE(stats::format(*report, false).find(" gpu_read=3 gpu_unread=2 gpu_delay_ms=0.00/6.67/20.00 gpu_draw_ms=0.30/0.40/0.50 | client: "), std::string::npos);
+}
+
 TEST(ParallaxStreamStatsLineTest, IntervalLine) {
   stats::report_t report;
   report.session = 1;
@@ -880,6 +1205,14 @@ TEST(ParallaxStreamStatsLineTest, IntervalLine) {
   report.spread[stats::spr_stage_slot_ns] = {1795, 89750000, 10000, 900000};
   report.spread[stats::spr_stage_encode_ns] = {1795, 3769500000, 1400000, 3900000};
   report.spread[stats::spr_stage_queue_ns] = {1795, 53850000, 10000, 400000};
+  report.spread[stats::spr_part_convert_ns] = {1795, 143600000, 50000, 400000};
+  report.spread[stats::spr_part_submit_ns] = {1795, 269250000, 100000, 600000};
+  report.spread[stats::spr_part_wait_ns] = {1795, 3051500000, 1000000, 3200000};
+  report.spread[stats::spr_part_lock_ns] = {1795, 215400000, 50000, 500000};
+  report.spread[stats::spr_part_other_ns] = {1795, 89750000, 20000, 300000};
+  report.count[stats::gpu_unread] = 3;
+  report.spread[stats::spr_gpu_delay_ns] = {1795, 71800000, 0, 900000};
+  report.spread[stats::spr_gpu_draw_ns] = {1795, 556450000, 200000, 450000};
 
   report.count[stats::cli_idr_requests] = 1;
   report.count[stats::cli_rfi_requests] = 3;
@@ -895,6 +1228,7 @@ TEST(ParallaxStreamStatsLineTest, IntervalLine) {
     " | encode: frames=1800 new=1795 repeat=4 on_request=1 early_drop=3 snapped=1786 snap_ms=-1.20/0.01/2.10 resets=9 starts=1 slot_drop=0 regrid=0 offset_ms=-"
     " | send: frames=1800 fps=90.0 video_mbps=78.4 wire_mbps=94.6 frame_kb=12.1/108.9/412.3 packets=216000 idr=1 idr_kb=412.3/412.3/412.3 rfi=2 fec_skipped=0 send_ms=0.80/1.42/3.80 gap_ms=9.90/11.11/55.60 host_ms=2.9/3.6/9.8 spread=0 spread_cut=0 spread_fallback=0"
     " | split: stamped=1795 unstamped=0 capture_ms=0.10/1.20/4.80 slot_ms=0.01/0.05/0.90 encode_ms=1.40/2.10/3.90 queue_ms=0.01/0.03/0.40 slow=0 slow_capture=0 slow_slot=0 slow_encode=0 slow_queue=0"
+    " | encode_split: timed=1795 untimed=0 convert_ms=0.05/0.08/0.40 submit_ms=0.10/0.15/0.60 wait_ms=1.00/1.70/3.20 lock_ms=0.05/0.12/0.50 other_ms=0.02/0.05/0.30 slow_convert=0 slow_submit=0 slow_wait=0 slow_lock=0 slow_other=0 slow_next_ms=- gpu_read=1795 gpu_unread=3 gpu_delay_ms=0.00/0.04/0.90 gpu_draw_ms=0.20/0.31/0.45"
     " | client: idr_requests=1 rfi_requests=3 rfi_fallbacks=1 fec_reports=4 unrecoverable=1 lost_packets=57 worst_loss_pct=41.6 loss_stats=0 loss_stats_lost=0"
   );
 }
@@ -926,6 +1260,7 @@ TEST(ParallaxStreamStatsLineTest, SessionTotalLineOfAStillSession) {
     " | encode: frames=4398 new=0 repeat=4398 on_request=0 early_drop=0 snapped=0 snap_ms=- resets=0 starts=0 slot_drop=0 regrid=0 offset_ms=-"
     " | send: frames=4398 fps=24.0 video_mbps=0.2 wire_mbps=0.5 frame_kb=1.0/1.0/1.0 packets=8796 idr=0 idr_kb=- rfi=0 fec_skipped=0 send_ms=0.05/0.10/0.40 gap_ms=41.00/41.68/42.50 host_ms=- spread=0 spread_cut=0 spread_fallback=0"
     " | split: stamped=0 unstamped=0 capture_ms=- slot_ms=- encode_ms=- queue_ms=- slow=0 slow_capture=0 slow_slot=0 slow_encode=0 slow_queue=0"
+    " | encode_split: timed=0 untimed=0 convert_ms=- submit_ms=- wait_ms=- lock_ms=- other_ms=- slow_convert=0 slow_submit=0 slow_wait=0 slow_lock=0 slow_other=0 slow_next_ms=- gpu_read=0 gpu_unread=0 gpu_delay_ms=- gpu_draw_ms=-"
     " | client: idr_requests=0 rfi_requests=0 rfi_fallbacks=0 fec_reports=0 unrecoverable=0 lost_packets=0 worst_loss_pct=- loss_stats=0 loss_stats_lost=0"
   );
 }

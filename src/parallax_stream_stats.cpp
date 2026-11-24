@@ -55,6 +55,16 @@ namespace parallax_stream_stats {
       return result;
     }
 
+    // Ticks of a clock with `frequency` ticks a second, in nanoseconds: exact up to 9.2 GHz (no 64-bit overflow)
+    std::int64_t ticks_to_ns(std::int64_t ticks, std::uint64_t frequency) noexcept {
+      constexpr std::int64_t ns_per_second = 1000000000;
+      if (frequency == 0 || frequency > (std::uint64_t) (std::numeric_limits<std::int64_t>::max() / ns_per_second)) {
+        return frequency ? (std::int64_t) ((double) ticks * 1e9 / (double) frequency) : 0;
+      }
+      const auto per_second = (std::int64_t) frequency;
+      return ticks / per_second * ns_per_second + ticks % per_second * ns_per_second / per_second;
+    }
+
     // min/mean/max, or "-" when nothing was counted
     std::string triple(const spread_value_t &value, double divisor, int decimals) {
       if (!value.count) {
@@ -208,6 +218,25 @@ namespace parallax_stream_stats {
     put_count("slow_encode", report.count[spl_slow_encode]);
     put_count("slow_queue", report.count[spl_slow_queue]);
 
+    line += " | encode_split:";
+    put_count("timed", report.spread[spr_part_convert_ns].count);
+    put_count("untimed", report.count[spl_untimed]);
+    put("convert_ms", triple(report.spread[spr_part_convert_ns], 1e6, 2));
+    put("submit_ms", triple(report.spread[spr_part_submit_ns], 1e6, 2));
+    put("wait_ms", triple(report.spread[spr_part_wait_ns], 1e6, 2));
+    put("lock_ms", triple(report.spread[spr_part_lock_ns], 1e6, 2));
+    put("other_ms", triple(report.spread[spr_part_other_ns], 1e6, 2));
+    put_count("slow_convert", report.count[spl_slow_convert]);
+    put_count("slow_submit", report.count[spl_slow_submit]);
+    put_count("slow_wait", report.count[spl_slow_wait]);
+    put_count("slow_lock", report.count[spl_slow_lock]);
+    put_count("slow_other", report.count[spl_slow_other]);
+    put("slow_next_ms", triple(report.spread[spr_slow_next_ns], 1e6, 2));
+    put_count("gpu_read", report.spread[spr_gpu_draw_ns].count);
+    put_count("gpu_unread", report.count[gpu_unread]);
+    put("gpu_delay_ms", triple(report.spread[spr_gpu_delay_ns], 1e6, 2));
+    put("gpu_draw_ms", triple(report.spread[spr_gpu_draw_ns], 1e6, 2));
+
     line += " | client:";
     put_count("idr_requests", report.count[cli_idr_requests]);
     put_count("rfi_requests", report.count[cli_rfi_requests]);
@@ -249,6 +278,81 @@ namespace parallax_stream_stats {
     report.received_data_packets = big16(payload, 14);
     report.received_parity_packets = big16(payload, 16);
     return report;
+  }
+
+  std::optional<std::array<std::int64_t, part_n>> encode_parts(const frame_stamps_t &stamps) noexcept {
+    if (stamps.taken == time_point {} || stamps.queued == time_point {}) {
+      return std::nullopt;
+    }
+
+    // Every point stamped, each at or after the one before, from the take to the queue
+    auto previous = stamps.taken;
+    for (const auto &point : stamps.encode) {
+      if (point == time_point {} || point < previous) {
+        return std::nullopt;
+      }
+      previous = point;
+    }
+    if (stamps.queued < previous) {
+      return std::nullopt;
+    }
+
+    const auto ns = [](time_point from, time_point to) {
+      return std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count();
+    };
+    const auto &point = stamps.encode;
+    return std::array<std::int64_t, part_n> {
+      ns(point[point_convert_start], point[point_convert_end]),
+      ns(point[point_submit_start], point[point_submit_end]),
+      ns(point[point_submit_end], point[point_wait_end]),
+      ns(point[point_wait_end], point[point_encoded]),
+      ns(stamps.taken, point[point_convert_start]) + ns(point[point_convert_end], point[point_submit_start]) + ns(point[point_encoded], stamps.queued),
+    };
+  }
+
+  std::optional<std::int64_t> gpu_start_delay_t::delay_ns(time_point submitted, std::uint64_t start_ticks, std::uint64_t frequency) noexcept {
+    if (!frequency) {
+      restart();
+      return std::nullopt;
+    }
+
+    const auto begin_at = [&]() {
+      restart();
+      reference = reference_t {submitted, start_ticks, frequency};
+      window_start = submitted;
+      window_min = 0;
+    };
+
+    if (!reference || reference->frequency != frequency) {
+      // The first frame is the reference: its difference is 0, and so is its delay
+      begin_at();
+      return 0;
+    }
+
+    // The GPU's start since the reference's, minus the submission since the reference's
+    const auto gpu_ns = ticks_to_ns((std::int64_t) (start_ticks - reference->ticks), frequency);
+    const auto difference = gpu_ns - std::chrono::duration_cast<std::chrono::nanoseconds>(submitted - reference->cpu).count();
+
+    if (submitted - window_start >= window) {
+      previous_start = window_start;
+      previous_min = window_min;
+      window_start = submitted;
+      window_min = difference;
+    } else {
+      window_min = std::min(window_min, difference);
+    }
+
+    auto smallest = window_min;
+    if (previous_start && submitted - *previous_start < keep) {
+      smallest = std::min(smallest, previous_min);
+    }
+
+    const auto delay = difference - smallest;
+    if (delay >= std::chrono::duration_cast<std::chrono::nanoseconds>(jump).count()) {
+      begin_at();
+      return std::nullopt;
+    }
+    return delay;
   }
 
   session_stats_t::~session_stats_t() {
@@ -311,10 +415,52 @@ namespace parallax_stream_stats {
       }
     }
 
-    if (tenths_of_ms >= slow_frame_tenths_of_ms) {
+    const bool slow = tenths_of_ms >= slow_frame_tenths_of_ms;
+    if (slow) {
       count[spl_slow].add();
       count[spl_slow_capture + largest].add();
     }
+
+    // The encode stage's parts; a slow frame held most in the encode stage counts for its largest part (on a tie
+    // the earlier one)
+    if (const auto parts = encode_parts(stamps)) {
+      std::size_t largest_part = 0;
+      for (std::size_t part = 0; part < part_n; ++part) {
+        spread[spr_part_convert_ns + part].add((*parts)[part]);
+        if ((*parts)[part] > (*parts)[largest_part]) {
+          largest_part = part;
+        }
+      }
+      if (slow && largest == stage_encode) {
+        count[spl_slow_convert + largest_part].add();
+      }
+    } else {
+      count[spl_untimed].add();
+    }
+
+    // The display after a slow frame: how long after its present the next split frame was presented
+    if (slow_present) {
+      spread[spr_slow_next_ns].add(to_ns(stamps.present) - to_ns(*slow_present));
+      slow_present.reset();
+    }
+    if (slow) {
+      slow_present = stamps.present;
+    }
+  }
+
+  void session_stats_t::gpu_convert(time_point submitted, std::uint64_t start_ticks, std::uint64_t end_ticks, std::uint64_t frequency) noexcept {
+    if (end_ticks < start_ticks) {
+      gpu_convert_unread(true);
+      return;
+    }
+
+    const auto delay = gpu_start.delay_ns(submitted, start_ticks, frequency);
+    if (!delay) {
+      count[gpu_unread].add();
+      return;
+    }
+    spread[spr_gpu_delay_ns].add(*delay);
+    spread[spr_gpu_draw_ns].add(ticks_to_ns((std::int64_t) (end_ticks - start_ticks), frequency));
   }
 
   void session_stats_t::client_fec_report(std::string_view payload) noexcept {
